@@ -1608,8 +1608,46 @@ export async function deleteMediaTask(ctx: AuthContext, taskId: string): Promise
     return;
   }
 
-  const { error } = await ctx.supabase.from('media_tasks').delete().eq('id', taskId);
+  // 先用当前用户会话校验工作空间成员权限（RLS SELECT 策略）
+  const { data: existing, error: lookupError } = await ctx.supabase
+    .from('media_tasks')
+    .select('id, workspace_id')
+    .eq('id', taskId)
+    .maybeSingle();
+
+  if (lookupError) throw new Error(`校验历史任务失败: ${lookupError.message}`);
+  if (!existing) throw new Error('任务不存在或无权删除');
+
+  // 优先走用户态 RLS 删除，并用 .select('id') 校验是否真实删掉了行
+  const { data: deleted, error } = await ctx.supabase
+    .from('media_tasks')
+    .delete()
+    .eq('id', taskId)
+    .select('id');
+
   if (error) throw new Error(`删除历史任务失败: ${error.message}`);
+  if (deleted && deleted.length > 0) return;
+
+  // 若旧库尚未执行 media_tasks_delete_member RLS 策略，PostgREST 会静默返回 0 行；
+  // 此时因上方已通过用户态 RLS 校验其空间成员归属，使用服务端 Admin 客户端完成真实删除
+  const admin = createSupabaseAdminClient();
+  if (!admin) {
+    throw new Error('删除未生效：Supabase 的 media_tasks 表缺少 DELETE 策略');
+  }
+
+  const { data: adminDeleted, error: adminError } = await admin
+    .from('media_tasks')
+    .delete()
+    .eq('id', taskId)
+    .eq('workspace_id', existing.workspace_id)
+    .select('id');
+
+  if (adminError) {
+    throw new Error(`删除历史任务失败: ${adminError.message}`);
+  }
+  if (!adminDeleted || adminDeleted.length === 0) {
+    throw new Error('历史任务删除未生效，请刷新后重试');
+  }
 }
 
 // ============================================================================

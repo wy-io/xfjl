@@ -377,6 +377,10 @@ drop policy if exists "media_tasks_update_member" on public.media_tasks;
 create policy "media_tasks_update_member" on public.media_tasks
   for update using (public.is_workspace_member(workspace_id));
 
+drop policy if exists "media_tasks_delete_member" on public.media_tasks;
+create policy "media_tasks_delete_member" on public.media_tasks
+  for delete using (public.is_workspace_member(workspace_id));
+
 -- 8. V2.0 节点画布工作流表
 create table if not exists public.canvas_workflows (
   id uuid primary key default gen_random_uuid(),

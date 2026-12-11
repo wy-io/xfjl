@@ -318,7 +318,8 @@ function ImageGenContent() {
       setTasks((prev) => prev.filter((t) => t.id !== deleteTaskTarget.id));
       toast.success('已删除该图片记录');
     } else {
-      toast.error('删除失败');
+      const errData = await res.json().catch(() => ({}));
+      toast.error(errData.error || '删除失败');
     }
     setDeleteTaskTarget(null);
   };

@@ -122,7 +122,8 @@ export default function HistoryPage() {
       setTasks((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       toast.success('已删除该历史记录');
     } else {
-      toast.error('删除失败');
+      const errData = await res.json().catch(() => ({}));
+      toast.error(errData.error || '删除失败');
     }
     setDeleteTarget(null);
   };
