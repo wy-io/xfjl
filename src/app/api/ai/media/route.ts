@@ -175,6 +175,7 @@ export async function POST(request: NextRequest) {
           batchCount,
           referenceImageUrl: referenceImageUrl || referenceImageUrls[0] || null,
           referenceImageUrls,
+          origin: request.nextUrl.origin,
         });
 
         if (!res.ok) {

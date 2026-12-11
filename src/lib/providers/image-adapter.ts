@@ -27,6 +27,7 @@ export interface ImageGenerateRequest {
   batchCount: number;
   referenceImageUrl?: string | null;
   referenceImageUrls?: string[];
+  origin?: string | null;
 }
 
 export interface ImageGenerateResponse {
@@ -41,7 +42,23 @@ function normalizePath(p: string, fallback: string): string {
   return clean.startsWith('/') ? clean : `/${clean}`;
 }
 
-function resolveSize(aspectRatio: string, resolution?: string | null): string {
+function resolveSize(aspectRatio: string, resolution?: string | null, model?: string): string {
+  const m = (model || '').toLowerCase();
+
+  // OpenAI GPT-Image only supports 1024x1024, 1536x1024, 1024x1536 (or auto)
+  if (m.includes('gpt-image')) {
+    if (aspectRatio === '16:9' || aspectRatio === '4:3') return '1536x1024';
+    if (aspectRatio === '9:16' || aspectRatio === '3:4') return '1024x1536';
+    return '1024x1024';
+  }
+
+  // DALL-E 3 only supports 1024x1024, 1792x1024, 1024x1792
+  if (m.includes('dall-e-3')) {
+    if (aspectRatio === '16:9' || aspectRatio === '4:3') return '1792x1024';
+    if (aspectRatio === '9:16' || aspectRatio === '3:4') return '1024x1792';
+    return '1024x1024';
+  }
+
   const cleanRes = (resolution || '').trim();
   if (/^\d+x\d+$/i.test(cleanRes)) return cleanRes.toLowerCase();
 
@@ -90,6 +107,93 @@ function resolveSize(aspectRatio: string, resolution?: string | null): string {
     default:
       return '1080x1920';
   }
+}
+
+function normalizeFusionPrompt(prompt: string, refCount: number): string {
+  if (refCount <= 0) return prompt;
+  return prompt.replace(/@图(\d+)/g, (_m, n: string) => `第${n}张输入图(Image ${n})`);
+}
+
+function inferImageMimeAndExt(contentType: string | null, url: string): { mime: string; ext: string } {
+  const ct = (contentType || '').toLowerCase();
+  if (ct.includes('jpeg') || ct.includes('jpg')) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (ct.includes('webp')) return { mime: 'image/webp', ext: 'webp' };
+  if (ct.includes('png')) return { mime: 'image/png', ext: 'png' };
+
+  const cleanUrl = url.split('?')[0].toLowerCase();
+  if (cleanUrl.endsWith('.jpg') || cleanUrl.endsWith('.jpeg')) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (cleanUrl.endsWith('.webp')) return { mime: 'image/webp', ext: 'webp' };
+  return { mime: 'image/png', ext: 'png' };
+}
+
+async function fetchReferenceBlob(
+  rawUrl: string,
+  index: number,
+  origin?: string | null
+): Promise<{ blob: Blob; filename: string } | null> {
+  try {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith('data:image/')) {
+      const match = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (!match) return null;
+      const mime = match[1].toLowerCase();
+      if (mime.includes('svg')) return null;
+      const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
+      const { ext } = inferImageMimeAndExt(mime, '');
+      return {
+        blob: new Blob([bytes], { type: mime }),
+        filename: `ref-${index + 1}.${ext}`,
+      };
+    }
+
+    const absUrl = trimmed.startsWith('/') && origin ? `${origin.replace(/\/+$/, '')}${trimmed}` : trimmed;
+    if (!/^https?:\/\//i.test(absUrl)) return null;
+
+    const res = await fetch(absUrl);
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type');
+    if (ct && ct.toLowerCase().includes('svg')) return null;
+    const { mime, ext } = inferImageMimeAndExt(ct, absUrl);
+    const buf = await res.arrayBuffer();
+    return {
+      blob: new Blob([buf], { type: mime }),
+      filename: `ref-${index + 1}.${ext}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function extractGeneratedUrls(
+  json: Record<string, unknown>,
+  workspaceId: string
+): Promise<string[]> {
+  const rawItems = Array.isArray(json.data)
+    ? json.data
+    : Array.isArray(json.images)
+      ? json.images
+      : [];
+  const savedUrls: string[] = [];
+
+  for (let idx = 0; idx < rawItems.length; idx++) {
+    const item = rawItems[idx] as { url?: string; b64_json?: string } | undefined;
+    if (item?.url) {
+      savedUrls.push(String(item.url));
+    } else if (item?.b64_json) {
+      const buf = Buffer.from(String(item.b64_json), 'base64');
+      const uploaded = await uploadBufferToStorage({
+        workspaceId,
+        folder: 'studio-generated',
+        filename: `img-${idx + 1}.png`,
+        contentType: 'image/png',
+        buffer: buf,
+      });
+      savedUrls.push(uploaded.url);
+    }
+  }
+  return savedUrls;
 }
 
 function resolveQualityParam(model: string): string | undefined {
@@ -200,10 +304,21 @@ export async function generateImageWithProvider(
     ctx.protocol === 'kling' ? '/v1/images/generations' : '/images/generations'
   );
   const url = `${cleanBase}${endpointPath}`;
-  const size = resolveSize(req.aspectRatio, req.resolution);
+  const size = resolveSize(req.aspectRatio, req.resolution, req.model);
+  const refs = Array.from(
+    new Set(
+      [
+        ...(req.referenceImageUrls || []),
+        ...(req.referenceImageUrl ? [req.referenceImageUrl] : []),
+      ]
+        .map((u) => String(u || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 16);
+  const finalPrompt = normalizeFusionPrompt(req.prompt, refs.length);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
+  const timer = setTimeout(() => controller.abort(), 90000);
 
   try {
     // Kling official image generation protocol (AK/SK HS256 JWT + async task_id poll)
@@ -217,11 +332,11 @@ export async function generateImageWithProvider(
         },
         body: JSON.stringify({
           model_name: req.model || 'kling-v1-5',
-          prompt: req.prompt,
+          prompt: finalPrompt,
           ...(req.negativePrompt ? { negative_prompt: req.negativePrompt } : {}),
           aspect_ratio: req.aspectRatio || '1:1',
           n: req.batchCount,
-          ...(req.referenceImageUrl ? { image: req.referenceImageUrl } : {}),
+          ...(refs[0] ? { image: refs[0] } : {}),
         }),
         signal: controller.signal,
       });
@@ -285,6 +400,73 @@ export async function generateImageWithProvider(
     }
 
     const quality = resolveQualityParam(req.model);
+
+    // For OpenAI-compatible & relay image-to-image / multi-image fusion (e.g. gpt-image-1/2),
+    // /v1/images/generations ignores image fields, so we must submit multipart/form-data to /v1/images/edits.
+    if (
+      ctx.protocol !== 'volcengine' &&
+      ctx.protocol !== 'siliconflow' &&
+      refs.length > 0
+    ) {
+      const editPath = endpointPath.endsWith('/generations')
+        ? endpointPath.replace(/\/generations$/, '/edits')
+        : '/images/edits';
+      const editUrl = `${cleanBase}${editPath}`;
+      const fetchedBlobs = (
+        await Promise.all(refs.map((refUrl, idx) => fetchReferenceBlob(refUrl, idx, req.origin)))
+      ).filter((item): item is { blob: Blob; filename: string } => Boolean(item));
+
+      if (fetchedBlobs.length > 0) {
+        const form = new FormData();
+        form.append('model', req.model);
+        form.append('prompt', finalPrompt);
+        form.append('n', String(req.batchCount));
+        form.append('size', size);
+        if (quality) {
+          form.append('quality', quality);
+        }
+
+        const fieldName = fetchedBlobs.length > 1 ? 'image[]' : 'image';
+        for (const item of fetchedBlobs) {
+          form.append(fieldName, item.blob, item.filename);
+        }
+
+        const editRes = await fetch(editUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ctx.apiKey}`,
+          },
+          body: form,
+          signal: controller.signal,
+        });
+
+        if (editRes.ok) {
+          clearTimeout(timer);
+          const editJson = (await editRes.json()) as Record<string, unknown>;
+          const savedUrls = await extractGeneratedUrls(editJson, req.workspaceId);
+          if (savedUrls.length === 0) {
+            return { ok: false, error: '上游图生图融合接口未返回有效图片地址' };
+          }
+          return { ok: true, urls: savedUrls };
+        }
+
+        // Only fall back to JSON /images/generations if /edits endpoint is unsupported by this relay/model
+        if (![404, 405, 501].includes(editRes.status)) {
+          clearTimeout(timer);
+          const errTxt = await editRes.text().catch(() => '');
+          return {
+            ok: false,
+            error: `图片融合接口返回 ${editRes.status}: ${errTxt.slice(0, 220) || editRes.statusText}`,
+          };
+        }
+      }
+    }
+
+    const imageField =
+      ctx.protocol === 'volcengine' && refs.length > 1
+        ? refs
+        : refs[0] || undefined;
+
     const upstream = await fetch(url, {
       method: 'POST',
       headers: {
@@ -293,15 +475,13 @@ export async function generateImageWithProvider(
       },
       body: JSON.stringify({
         model: req.model,
-        prompt: req.prompt,
+        prompt: finalPrompt,
         ...(req.negativePrompt ? { negative_prompt: req.negativePrompt } : {}),
         n: req.batchCount,
         size,
         ...(quality ? { quality } : {}),
-        ...(req.referenceImageUrl ? { image: req.referenceImageUrl } : {}),
-        ...(req.referenceImageUrls && req.referenceImageUrls.length > 1
-          ? { image_urls: req.referenceImageUrls }
-          : {}),
+        ...(imageField ? { image: imageField } : {}),
+        ...(refs.length > 1 ? { image_urls: refs } : {}),
       }),
       signal: controller.signal,
     });
@@ -316,30 +496,8 @@ export async function generateImageWithProvider(
       };
     }
 
-    const json = await upstream.json();
-    const rawItems = Array.isArray(json.data)
-      ? json.data
-      : Array.isArray(json.images)
-        ? json.images
-        : [];
-    const savedUrls: string[] = [];
-
-    for (let idx = 0; idx < rawItems.length; idx++) {
-      const item = rawItems[idx];
-      if (item?.url) {
-        savedUrls.push(String(item.url));
-      } else if (item?.b64_json) {
-        const buf = Buffer.from(String(item.b64_json), 'base64');
-        const uploaded = await uploadBufferToStorage({
-          workspaceId: req.workspaceId,
-          folder: 'studio-generated',
-          filename: `img-${idx + 1}.png`,
-          contentType: 'image/png',
-          buffer: buf,
-        });
-        savedUrls.push(uploaded.url);
-      }
-    }
+    const json = (await upstream.json()) as Record<string, unknown>;
+    const savedUrls = await extractGeneratedUrls(json, req.workspaceId);
 
     if (savedUrls.length === 0) {
       return { ok: false, error: '上游图片接口未返回有效图片地址' };

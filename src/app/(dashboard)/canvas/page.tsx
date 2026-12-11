@@ -1562,11 +1562,19 @@ function CanvasEditor() {
           const autoPrompt =
             mergedRefs.length >= 2
               ? basePrompt
-                ? `${basePrompt}（多图参考融合：${refSummary}）`
+                ? basePrompt.replace(
+                    /@图(\d+)/g,
+                    (_m, n: string) => `第${n}张输入参考图(Image ${n})`
+                  )
                 : isVideo
                   ? `以 ${refSummary} 作为首尾帧流畅运镜过渡生成视频大片`
-                  : `将 ${refSummary} 融合创作为一张全新高质量视觉作品，保持主体特征与光影统一`
-              : basePrompt || 'Cinematic masterpiece, dramatic lighting, ultra detailed, 8k';
+                  : `Combine and seamlessly blend Image 1 and Image 2 into a cohesive high-quality visual composition`
+              : basePrompt
+                ? basePrompt.replace(
+                    /@图(\d+)/g,
+                    (_m, n: string) => `第${n}张输入参考图(Image ${n})`
+                  )
+                : 'Cinematic masterpiece, dramatic lighting, ultra detailed, 8k';
 
           const aspectRatio =
             node.data.aspectRatio ||
