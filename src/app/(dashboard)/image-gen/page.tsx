@@ -29,7 +29,7 @@ import {
   AssetSaveDialog,
   type AssetSavePayload,
 } from '@/components/asset-save-dialog/asset-save-dialog';
-import { ASPECT_RATIOS, IMAGE_RESOLUTIONS } from '@/lib/constants';
+import { ASPECT_RATIOS, IMAGE_RESOLUTIONS, RATIO_DEFAULT_HD_RESOLUTION } from '@/lib/constants';
 import type { Asset, MediaTask } from '@/lib/types';
 import { uploadFileToCloud } from '@/lib/upload-client';
 import { copyToClipboard, formatDateTime } from '@/lib/utils';
@@ -77,7 +77,7 @@ function ImageGenContent() {
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [aspectRatio, setAspectRatio] = useState('3:4');
-  const [resolution, setResolution] = useState('1024x1024');
+  const [resolution, setResolution] = useState('1536x2048');
   const [batchCount, setBatchCount] = useState<number>(2);
   const [productId, setProductId] = useState('');
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
@@ -554,7 +554,12 @@ function ImageGenContent() {
                   <button
                     key={r.value}
                     type="button"
-                    onClick={() => setAspectRatio(r.value)}
+                    onClick={() => {
+                      setAspectRatio(r.value);
+                      if (RATIO_DEFAULT_HD_RESOLUTION[r.value]) {
+                        setResolution(RATIO_DEFAULT_HD_RESOLUTION[r.value]);
+                      }
+                    }}
                     className={`rounded-md border py-1.5 text-xs font-medium tabular-nums transition-colors ${
                       aspectRatio === r.value
                         ? 'border-indigo-600 bg-indigo-50 text-indigo-700'

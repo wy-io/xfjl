@@ -42,20 +42,61 @@ function normalizePath(p: string, fallback: string): string {
 }
 
 function resolveSize(aspectRatio: string, resolution?: string | null): string {
-  if (resolution && /^\d+x\d+$/.test(resolution)) return resolution;
+  const cleanRes = (resolution || '').trim();
+  if (/^\d+x\d+$/i.test(cleanRes)) return cleanRes.toLowerCase();
+
+  const tier = cleanRes.toUpperCase();
+  if (tier === '4K') {
+    switch (aspectRatio) {
+      case '16:9':
+        return '3840x2160';
+      case '1:1':
+        return '4096x4096';
+      case '3:4':
+        return '3072x4096';
+      case '4:3':
+        return '4096x3072';
+      case '9:16':
+      default:
+        return '2160x3840';
+    }
+  }
+  if (tier === '2K') {
+    switch (aspectRatio) {
+      case '16:9':
+        return '2560x1440';
+      case '1:1':
+        return '2048x2048';
+      case '3:4':
+        return '1536x2048';
+      case '4:3':
+        return '2048x1536';
+      case '9:16':
+      default:
+        return '1440x2560';
+    }
+  }
+
   switch (aspectRatio) {
     case '16:9':
-      return '1280x720';
+      return '1920x1080';
     case '1:1':
       return '1024x1024';
     case '3:4':
-      return '768x1024';
+      return '1024x1536';
     case '4:3':
-      return '1024x768';
+      return '1536x1024';
     case '9:16':
     default:
-      return '720x1280';
+      return '1080x1920';
   }
+}
+
+function resolveQualityParam(model: string): string | undefined {
+  const m = (model || '').toLowerCase();
+  if (m.includes('dall-e-3')) return 'hd';
+  if (m.includes('gpt-image')) return 'high';
+  return undefined;
 }
 
 export async function testImageProvider(
@@ -243,6 +284,7 @@ export async function generateImageWithProvider(
       return { ok: false, error: '可灵图片生成超时，请稍后重试' };
     }
 
+    const quality = resolveQualityParam(req.model);
     const upstream = await fetch(url, {
       method: 'POST',
       headers: {
@@ -255,6 +297,7 @@ export async function generateImageWithProvider(
         ...(req.negativePrompt ? { negative_prompt: req.negativePrompt } : {}),
         n: req.batchCount,
         size,
+        ...(quality ? { quality } : {}),
         ...(req.referenceImageUrl ? { image: req.referenceImageUrl } : {}),
         ...(req.referenceImageUrls && req.referenceImageUrls.length > 1
           ? { image_urls: req.referenceImageUrls }

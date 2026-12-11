@@ -429,12 +429,29 @@ export const ASPECT_RATIOS = [
 ] as const;
 
 export const IMAGE_RESOLUTIONS = [
-  { value: '1024x1024', label: '1024 × 1024（标准高清）' },
-  { value: '720x1280', label: '720 × 1280（9:16 竖屏）' },
-  { value: '1280x720', label: '1280 × 720（16:9 横屏）' },
-  { value: '768x1024', label: '768 × 1024（3:4 竖版）' },
-  { value: '1080x1920', label: '1080 × 1920（全高清竖屏）' },
+  { value: '1024x1024', label: '1024 × 1024（1K 方图 1:1）' },
+  { value: '1024x1536', label: '1024 × 1536（GPT-Image 高清竖版）' },
+  { value: '1536x1024', label: '1536 × 1024（GPT-Image 高清横版）' },
+  { value: '1080x1920', label: '1080 × 1920（1080P 全高清 9:16 竖屏）' },
+  { value: '1920x1080', label: '1920 × 1080（1080P 全高清 16:9 横屏）' },
+  { value: '1536x2048', label: '1536 × 2048（2K 超清 3:4 竖版）' },
+  { value: '2048x1536', label: '2048 × 1536（2K 超清 4:3 横版）' },
+  { value: '2048x2048', label: '2048 × 2048（2K 超清 1:1 方图）' },
+  { value: '1440x2560', label: '1440 × 2560（2K 超清 9:16 竖屏）' },
+  { value: '2560x1440', label: '2560 × 1440（2K 超清 16:9 横屏）' },
+  { value: '3072x4096', label: '3072 × 4096（4K 极清 3:4 竖版）' },
+  { value: '2160x3840', label: '2160 × 3840（4K 极清 9:16 竖屏）' },
+  { value: '3840x2160', label: '3840 × 2160（4K 极清 16:9 横屏）' },
+  { value: '4096x4096', label: '4096 × 4096（4K 极清 1:1 方图）' },
 ] as const;
+
+export const RATIO_DEFAULT_HD_RESOLUTION: Record<string, string> = {
+  '9:16': '1440x2560',
+  '16:9': '2560x1440',
+  '1:1': '2048x2048',
+  '3:4': '1536x2048',
+  '4:3': '2048x1536',
+};
 
 export const VIDEO_RESOLUTIONS = ['720p', '1080p'] as const;
 export const VIDEO_DURATIONS = [5, 8, 10] as const;
