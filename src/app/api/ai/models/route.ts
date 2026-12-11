@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { classifyFetchedModels } from '@/lib/constants';
+import { classifyFetchedModels, PROVIDER_PRESETS } from '@/lib/constants';
 import { fetchProviderModelsList } from '@/lib/providers/text-adapter';
 import { getAuthContext, getDecryptedApiConfig } from '@/lib/store/server-store';
+import type { ApiCategory, ApiProtocol } from '@/lib/types';
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,6 +14,8 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     let baseUrl = String(body.base_url || '').trim().replace(/\/+$/, '');
     let apiKey = String(body.api_key || '').trim();
+    let protocol: ApiProtocol | undefined = body.protocol || undefined;
+    let apiType: ApiCategory | undefined = body.api_type || undefined;
 
     if (body.configId) {
       const stored = await getDecryptedApiConfig(ctx, String(body.configId));
@@ -24,6 +27,27 @@ export async function POST(request: NextRequest) {
       }
       baseUrl = baseUrl || stored.base_url;
       apiKey = apiKey || stored.api_key;
+      protocol = protocol || stored.protocol;
+      apiType = apiType || stored.api_type;
+    }
+
+    // Official Kling / MiniMax / Vidu endpoints do not expose an OpenAI `/models` catalog endpoint;
+    // return their curated official models directly so the button works seamlessly.
+    if (protocol === 'kling' || protocol === 'minimax' || protocol === 'vidu') {
+      const matchedPreset = PROVIDER_PRESETS.find(
+        (p) => p.protocol === protocol && (!apiType || p.apiType === apiType)
+      );
+      const imageModels = matchedPreset?.defaultImageModels || [];
+      const videoModels = matchedPreset?.defaultVideoModels || [];
+      const allModels = [...imageModels, ...videoModels];
+      return NextResponse.json({
+        ok: true,
+        total: allModels.length,
+        allModels,
+        models: [],
+        imageModels,
+        videoModels,
+      });
     }
 
     if (!baseUrl || !apiKey) {
@@ -37,7 +61,7 @@ export async function POST(request: NextRequest) {
     if (!fetched.ok || !fetched.modelIds) {
       return NextResponse.json({
         ok: false,
-        error: fetched.error || '上游接口未返回可用模型列表，请手动填写模型 ID',
+        error: fetched.error || '上游接口未返回可用模型列表，可直接使用预设模型或手动填写模型 ID',
       });
     }
 

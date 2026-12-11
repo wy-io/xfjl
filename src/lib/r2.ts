@@ -1,9 +1,12 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'node:crypto';
+import path from 'node:path';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { isR2Configured } from '@/lib/supabase/config';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { isR2Configured, isSupabaseAdminConfigured } from '@/lib/supabase/config';
+import { createSupabaseAdminClient } from '@/lib/supabase/server';
+
+export type StorageBackend = 'r2' | 'supabase' | 'local';
 
 let r2Client: S3Client | null = null;
 
@@ -20,6 +23,29 @@ function getR2Client(): S3Client {
     });
   }
   return r2Client;
+}
+
+function getSupabaseStorageBucket(): string {
+  return (process.env.SUPABASE_STORAGE_BUCKET || 'studio-assets').trim() || 'studio-assets';
+}
+
+function isBucketMissingError(err: { message?: string; statusCode?: string | number } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '').toLowerCase();
+  return msg.includes('bucket not found') || msg.includes('not found') || String(err.statusCode) === '404';
+}
+
+async function ensureSupabaseBucket(admin: SupabaseClient, bucket: string): Promise<void> {
+  const { error } = await admin.storage.createBucket(bucket, {
+    public: true,
+    fileSizeLimit: 52428800, // 50MB (Supabase free plan max object size)
+  });
+  if (error) {
+    const msg = String(error.message || '').toLowerCase();
+    if (!msg.includes('already exists') && !msg.includes('duplicate')) {
+      throw new Error(`创建 Supabase Storage 存储桶 (${bucket}) 失败: ${error.message}`);
+    }
+  }
 }
 
 function sanitizeExt(filename: string, mimeType?: string): string {
@@ -61,13 +87,25 @@ export function buildR2PublicUrl(objectKey: string): string {
   return `https://${bucket}.${accountId}.r2.dev/${objectKey}`;
 }
 
+export function getLocalUploadsDir(): string {
+  const appDataDir = process.env.APP_DATA_DIR?.trim();
+  if (appDataDir) {
+    return path.join(appDataDir, 'uploads');
+  }
+  return path.join(process.cwd(), 'public', 'uploads');
+}
+
+function getLocalPublicUrlPrefix(): string {
+  return process.env.APP_DATA_DIR?.trim() ? '/api/uploads' : '/uploads';
+}
+
 export async function createPresignedUpload(params: {
   workspaceId: string;
   folder?: string;
   filename: string;
   contentType: string;
 }): Promise<{
-  mode: 'r2' | 'local';
+  mode: StorageBackend;
   uploadUrl: string;
   publicUrl: string;
   objectKey: string;
@@ -79,28 +117,52 @@ export async function createPresignedUpload(params: {
     params.contentType
   );
 
-  if (!isR2Configured()) {
+  // 1. Prefer Cloudflare R2 if configured
+  if (isR2Configured()) {
+    const client = getR2Client();
+    const bucket = process.env.R2_BUCKET_NAME!;
+    const command = new PutObjectCommand({
+      Bucket: bucket,
+      Key: objectKey,
+      ContentType: params.contentType || 'application/octet-stream',
+    });
+
+    const uploadUrl = await getSignedUrl(client, command, { expiresIn: 600 });
     return {
-      mode: 'local',
-      uploadUrl: '/api/upload',
-      publicUrl: `/uploads/${path.basename(objectKey)}`,
+      mode: 'r2',
+      uploadUrl,
+      publicUrl: buildR2PublicUrl(objectKey),
       objectKey,
     };
   }
 
-  const client = getR2Client();
-  const bucket = process.env.R2_BUCKET_NAME!;
-  const command = new PutObjectCommand({
-    Bucket: bucket,
-    Key: objectKey,
-    ContentType: params.contentType || 'application/octet-stream',
-  });
+  // 2. Fallback to Supabase Storage (free 1GB, zero credit card required)
+  if (isSupabaseAdminConfigured()) {
+    const admin = createSupabaseAdminClient();
+    if (admin) {
+      const bucket = getSupabaseStorageBucket();
+      let signed = await admin.storage.from(bucket).createSignedUploadUrl(objectKey);
+      if (signed.error && isBucketMissingError(signed.error)) {
+        await ensureSupabaseBucket(admin, bucket);
+        signed = await admin.storage.from(bucket).createSignedUploadUrl(objectKey);
+      }
+      if (!signed.error && signed.data?.signedUrl) {
+        const { data: pub } = admin.storage.from(bucket).getPublicUrl(objectKey);
+        return {
+          mode: 'supabase',
+          uploadUrl: signed.data.signedUrl,
+          publicUrl: pub.publicUrl,
+          objectKey,
+        };
+      }
+    }
+  }
 
-  const uploadUrl = await getSignedUrl(client, command, { expiresIn: 600 });
+  // 3. Local dev disk fallback
   return {
-    mode: 'r2',
-    uploadUrl,
-    publicUrl: buildR2PublicUrl(objectKey),
+    mode: 'local',
+    uploadUrl: '/api/upload',
+    publicUrl: `${getLocalPublicUrlPrefix()}/${path.basename(objectKey)}`,
     objectKey,
   };
 }
@@ -111,7 +173,7 @@ export async function uploadBufferToStorage(params: {
   filename: string;
   contentType: string;
   buffer: Buffer;
-}): Promise<{ url: string; storage: 'r2' | 'local'; objectKey: string }> {
+}): Promise<{ url: string; storage: StorageBackend; objectKey: string }> {
   const objectKey = buildObjectKey(
     params.workspaceId,
     params.folder || 'uploads',
@@ -119,6 +181,7 @@ export async function uploadBufferToStorage(params: {
     params.contentType
   );
 
+  // 1. Cloudflare R2
   if (isR2Configured()) {
     const client = getR2Client();
     await client.send(
@@ -136,7 +199,35 @@ export async function uploadBufferToStorage(params: {
     };
   }
 
-  const localDir = path.join(process.cwd(), 'public', 'uploads');
+  // 2. Supabase Storage
+  if (isSupabaseAdminConfigured()) {
+    const admin = createSupabaseAdminClient();
+    if (admin) {
+      const bucket = getSupabaseStorageBucket();
+      const uploadOpts = {
+        contentType: params.contentType || 'application/octet-stream',
+        upsert: true,
+      };
+      let res = await admin.storage.from(bucket).upload(objectKey, params.buffer, uploadOpts);
+      if (res.error && isBucketMissingError(res.error)) {
+        await ensureSupabaseBucket(admin, bucket);
+        res = await admin.storage.from(bucket).upload(objectKey, params.buffer, uploadOpts);
+      }
+      if (res.error) {
+        throw new Error(`上传至 Supabase Storage 失败: ${res.error.message}`);
+      }
+      const { data: pub } = admin.storage.from(bucket).getPublicUrl(objectKey);
+      return {
+        url: pub.publicUrl,
+        storage: 'supabase',
+        objectKey,
+      };
+    }
+  }
+
+  // 3. Local dev disk fallback (lazy-import node:fs so edge/Workers runtime never crashes on startup)
+  const fs = await import('node:fs');
+  const localDir = getLocalUploadsDir();
   if (!fs.existsSync(localDir)) {
     fs.mkdirSync(localDir, { recursive: true });
   }
@@ -148,7 +239,7 @@ export async function uploadBufferToStorage(params: {
   fs.writeFileSync(dest, params.buffer);
 
   return {
-    url: `/uploads/${safeBasename}`,
+    url: `${getLocalPublicUrlPrefix()}/${safeBasename}`,
     storage: 'local',
     objectKey: safeBasename,
   };

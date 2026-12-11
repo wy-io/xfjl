@@ -177,6 +177,8 @@ function ApiSettingsContent() {
   const [displayName, setDisplayName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [klingAccessKey, setKlingAccessKey] = useState('');
+  const [klingSecretKey, setKlingSecretKey] = useState('');
   const [modelsInput, setModelsInput] = useState('');
   const [isDefault, setIsDefault] = useState(false);
 
@@ -253,6 +255,8 @@ function ApiSettingsContent() {
     setDisplayName(preset.displayName);
     setBaseUrl(preset.baseUrl);
     setApiKey('');
+    setKlingAccessKey('');
+    setKlingSecretKey('');
     const presetModels =
       preset.apiType === 'image'
         ? preset.defaultImageModels
@@ -277,6 +281,8 @@ function ApiSettingsContent() {
     setDisplayName(cfg.display_name);
     setBaseUrl(cfg.base_url);
     setApiKey('');
+    setKlingAccessKey('');
+    setKlingSecretKey('');
     setModelsInput(getCategoryModels(cfg).join(', '));
     setIsDefault(Boolean(cfg.is_default));
     setImageEndpointPath(cfg.extra_config?.imageEndpointPath || '/images/generations');
@@ -284,6 +290,44 @@ function ApiSettingsContent() {
     setVideoStatusPath(cfg.extra_config?.videoStatusPath || '/video/status');
     resetFetchState();
     setDialogOpen(true);
+  };
+
+  const getEffectiveApiKey = (): string => {
+    if (protocol === 'kling') {
+      const ak = klingAccessKey.trim();
+      const sk = klingSecretKey.trim();
+      if (ak && sk) return `${ak}:${sk}`;
+      if (ak) return ak;
+    }
+    return apiKey.trim();
+  };
+
+  const handleProtocolChange = (nextProto: ApiProtocol) => {
+    setProtocol(nextProto);
+    const matchingPreset = TAB_META[formApiType].presets.find(
+      (p) => p.protocol === nextProto
+    );
+    if (matchingPreset && !editingId) {
+      setBaseUrl(matchingPreset.baseUrl);
+      if (matchingPreset.imageEndpointPath) {
+        setImageEndpointPath(matchingPreset.imageEndpointPath);
+      }
+      if (matchingPreset.videoSubmitPath) {
+        setVideoSubmitPath(matchingPreset.videoSubmitPath);
+      }
+      if (matchingPreset.videoStatusPath) {
+        setVideoStatusPath(matchingPreset.videoStatusPath);
+      }
+      const presetModels =
+        formApiType === 'image'
+          ? matchingPreset.defaultImageModels
+          : formApiType === 'video'
+            ? matchingPreset.defaultVideoModels
+            : matchingPreset.defaultModels;
+      if (presetModels.length > 0) {
+        setModelsInput(presetModels.join(', '));
+      }
+    }
   };
 
   const handleToggleModel = (modelId: string) => {
@@ -295,11 +339,12 @@ function ApiSettingsContent() {
   };
 
   const handleFetchModelsInModal = async () => {
+    const effectiveKey = getEffectiveApiKey();
     if (!baseUrl.trim()) {
       toast.error('请先填写 Base URL');
       return;
     }
-    if (!apiKey.trim() && !editingId) {
+    if (!effectiveKey && !editingId && protocol !== 'kling' && protocol !== 'minimax' && protocol !== 'vidu') {
       toast.error('请先填写 API Key 再获取模型列表');
       return;
     }
@@ -311,8 +356,9 @@ function ApiSettingsContent() {
         body: JSON.stringify({
           configId: editingId || undefined,
           base_url: baseUrl.trim(),
-          api_key: apiKey.trim() || undefined,
+          api_key: effectiveKey || undefined,
           api_type: formApiType,
+          protocol,
         }),
       });
       const data = await res.json();
@@ -355,8 +401,13 @@ function ApiSettingsContent() {
   };
 
   const handleTestInModal = async () => {
-    if (!baseUrl.trim() || (!apiKey.trim() && !editingId)) {
-      toast.error('请填写 Base URL 和 API Key 后再测试连接');
+    const effectiveKey = getEffectiveApiKey();
+    if (!baseUrl.trim() || (!effectiveKey && !editingId)) {
+      toast.error(
+        protocol === 'kling'
+          ? '请先填写可灵 Access Key 与 Secret Key 后再测试'
+          : '请填写 Base URL 和 API Key 后再测试连接'
+      );
       return;
     }
     setModalTest({ loading: true });
@@ -366,9 +417,9 @@ function ApiSettingsContent() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          configId: !apiKey.trim() && editingId ? editingId : undefined,
+          configId: !effectiveKey && editingId ? editingId : undefined,
           base_url: baseUrl.trim(),
-          api_key: apiKey.trim() || undefined,
+          api_key: effectiveKey || undefined,
           api_type: formApiType,
           protocol,
           model: parsed[0] || undefined,
@@ -403,8 +454,13 @@ function ApiSettingsContent() {
       toast.error('请填写渠道名称和 Base URL');
       return;
     }
-    if (!editingId && !apiKey.trim()) {
-      toast.error('新建渠道必须填写 API Key');
+    const effectiveKey = getEffectiveApiKey();
+    if (!editingId && !effectiveKey) {
+      toast.error(
+        protocol === 'kling'
+          ? '新建可灵渠道请填写 Access Key（与 Secret Key）'
+          : '新建渠道必须填写 API Key'
+      );
       return;
     }
 
@@ -440,8 +496,8 @@ function ApiSettingsContent() {
         extra_config,
         is_default: isDefault,
       };
-      if (apiKey.trim()) {
-        payload.api_key = apiKey.trim();
+      if (effectiveKey) {
+        payload.api_key = effectiveKey;
       }
 
       const res = await fetch(
@@ -1026,29 +1082,35 @@ function ApiSettingsContent() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
+              官方接口地址与路径已自动预设好，通常只需填入下方的密钥（Key / AK+SK）即可直接使用。
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>渠道名称</Label>
                 <Input
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="例如：硅基流动 FLUX 主通道"
+                  placeholder="例如：可灵 AI 官方视频"
                 />
               </div>
               <div className="space-y-1.5">
                 <Label>接口协议</Label>
                 <Select
                   value={protocol}
-                  onValueChange={(v) => setProtocol(v as ApiProtocol)}
+                  onValueChange={(v) => handleProtocolChange(v as ApiProtocol)}
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="openai">OpenAI 兼容协议</SelectItem>
-                    <SelectItem value="siliconflow">SiliconFlow 协议</SelectItem>
-                    <SelectItem value="kling">可灵 / Kling 协议</SelectItem>
-                    <SelectItem value="jimeng">即梦 / Jimeng 协议</SelectItem>
+                    <SelectItem value="kling">可灵官方 / Kling（AK+SK 自动签发 JWT）</SelectItem>
+                    <SelectItem value="volcengine">即梦 / 火山方舟（Seedance / Seedream）</SelectItem>
+                    <SelectItem value="siliconflow">硅基流动（SiliconFlow）</SelectItem>
+                    <SelectItem value="minimax">MiniMax 海螺视频</SelectItem>
+                    <SelectItem value="vidu">Vidu 视频官方</SelectItem>
+                    <SelectItem value="openai">OpenAI 兼容 / 中转站协议</SelectItem>
                     <SelectItem value="custom">自定义 REST 协议</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1057,11 +1119,11 @@ function ApiSettingsContent() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>Base URL</Label>
+                <Label>Base URL（已自动预设官方地址）</Label>
                 <Input
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://api.example.com/v1"
+                  placeholder="https://api-beijing.klingai.com"
                   className="font-mono text-xs"
                 />
               </div>
@@ -1079,23 +1141,67 @@ function ApiSettingsContent() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>
-                API Key{' '}
-                {editingId && (
-                  <span className="text-xs font-normal text-muted-foreground">
-                    （留空则保留原加密密钥）
-                  </span>
-                )}
-              </Label>
-              <Input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={editingId ? '••••••••••••（如需更换请输入新 Key）' : 'sk-...'}
-                className="font-mono text-xs"
-              />
-            </div>
+            {protocol === 'kling' ? (
+              <div className="rounded-lg border border-violet-200/80 bg-violet-50/40 dark:border-violet-500/30 dark:bg-violet-500/10 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">
+                    可灵开放平台鉴权凭证（Access Key + Secret Key）
+                    {editingId && (
+                      <span className="ml-1 font-normal text-muted-foreground">
+                        （留空则保留原加密密钥）
+                      </span>
+                    )}
+                  </Label>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">
+                      Access Key (AK)
+                    </Label>
+                    <Input
+                      type="password"
+                      value={klingAccessKey}
+                      onChange={(e) => setKlingAccessKey(e.target.value)}
+                      placeholder={editingId ? '••••••••（留空不变）' : '填入 Access Key'}
+                      className="font-mono text-xs bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">
+                      Secret Key (SK)
+                    </Label>
+                    <Input
+                      type="password"
+                      value={klingSecretKey}
+                      onChange={(e) => setKlingSecretKey(e.target.value)}
+                      placeholder={editingId ? '••••••••（留空不变）' : '填入 Secret Key（中转站可留空）'}
+                      className="font-mono text-xs bg-background"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  后端将自动按可灵官方 HS256 JWT 规范动态签发 30 分钟有效期 Token；若填单串中转 Key，只填左侧 AK 即可。
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label>
+                  API Key{' '}
+                  {editingId && (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      （留空则保留原加密密钥）
+                    </span>
+                  )}
+                </Label>
+                <Input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={editingId ? '••••••••••••（如需更换请输入新 Key）' : '只需在此粘贴你的 API Key'}
+                  className="font-mono text-xs"
+                />
+              </div>
+            )}
 
             {/* Category-Specific Endpoint Fields */}
             {formApiType === 'image' && (

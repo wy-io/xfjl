@@ -11,7 +11,14 @@ export type ApiProvider =
 
 export type ApiCategory = 'text' | 'image' | 'video';
 
-export type ApiProtocol = 'openai' | 'siliconflow' | 'kling' | 'volcengine' | 'custom';
+export type ApiProtocol =
+  | 'openai'
+  | 'siliconflow'
+  | 'kling'
+  | 'volcengine'
+  | 'minimax'
+  | 'vidu'
+  | 'custom';
 
 export interface ApiExtraConfig {
   imageEndpointPath?: string;
@@ -220,6 +227,7 @@ export type CanvasNodeKind =
 export type CanvasNodeStatus = 'idle' | 'running' | 'done' | 'stale' | 'error' | 'paused';
 
 export type LlmFissionMode =
+  | 'original_script'
   | 'hooks'
   | 'short_video'
   | 'seeding_post'
@@ -256,6 +264,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   // imageGen & videoGen
   promptOverride?: string;
   negativePrompt?: string;
+  referenceImageUrl?: string;
+  referenceImageUrls?: string[];
   mediaMode?: MediaGenerationMode;
   resolution?: string;
   durationSec?: number;

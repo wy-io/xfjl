@@ -1,11 +1,12 @@
-import fs from 'fs';
-import path from 'path';
+import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
-import { createPresignedUpload, uploadBufferToStorage } from '@/lib/r2';
+import { createPresignedUpload, getLocalUploadsDir, uploadBufferToStorage } from '@/lib/r2';
+import { isR2Configured, isSupabaseAdminConfigured } from '@/lib/supabase/config';
 import { ensureUserWorkspaces, getAuthContext } from '@/lib/store/server-store';
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100MB
+const MAX_SUPABASE_OBJECT_BYTES = 48 * 1024 * 1024; // 48MB safe margin under Supabase 50MB free tier limit
 
 export async function POST(request: NextRequest) {
   try {
@@ -100,8 +101,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: '缺少 sourceUrl' }, { status: 400 });
       }
 
-      // Allow only local /uploads/... or http(s):// URLs
-      const isLocalUpload = sourceUrl.startsWith('/uploads/');
+      // Allow only local /uploads/..., /api/uploads/... or http(s):// URLs
+      const isApiUpload = sourceUrl.startsWith('/api/uploads/');
+      const isPublicUpload = sourceUrl.startsWith('/uploads/');
+      const isLocalUpload = isApiUpload || isPublicUpload;
       const isHttpUrl = /^https?:\/\//i.test(sourceUrl);
       if (!isLocalUpload && !isHttpUrl) {
         return NextResponse.json(
@@ -111,12 +114,30 @@ export async function POST(request: NextRequest) {
       }
 
       if (isLocalUpload) {
-        const publicRoot = path.resolve(process.cwd(), 'public');
-        const localFilePath = path.resolve(publicRoot, sourceUrl.replace(/^\/+/, ''));
-        if (!localFilePath.startsWith(publicRoot)) {
+        const fs = await import('node:fs');
+        const rawRel = isApiUpload
+          ? sourceUrl.slice('/api/uploads/'.length)
+          : sourceUrl.slice('/uploads/'.length);
+        const safeName = path.basename(rawRel.split('?')[0]);
+        if (!safeName || rawRel.includes('..')) {
           return NextResponse.json({ error: '非法文件路径' }, { status: 400 });
         }
-        if (fs.existsSync(localFilePath)) {
+
+        const candidateRoots = isApiUpload
+          ? [getLocalUploadsDir(), path.resolve(process.cwd(), 'public', 'uploads')]
+          : [path.resolve(process.cwd(), 'public', 'uploads'), getLocalUploadsDir()];
+
+        let localFilePath: string | null = null;
+        for (const rootDir of candidateRoots) {
+          const resolvedRoot = path.resolve(rootDir);
+          const candidate = path.resolve(resolvedRoot, safeName);
+          if (candidate.startsWith(resolvedRoot + path.sep) && fs.existsSync(candidate)) {
+            localFilePath = candidate;
+            break;
+          }
+        }
+
+        if (localFilePath) {
           const buffer = fs.readFileSync(localFilePath);
           const ext = path.extname(localFilePath) || '.png';
           const mime =
@@ -152,6 +173,15 @@ export async function POST(request: NextRequest) {
         (body.mediaType === 'video' ? 'video/mp4' : 'image/png');
       const arr = await remoteRes.arrayBuffer();
       const buffer = Buffer.from(arr);
+
+      // Avoid exceeding Supabase Free Storage 50MB single-object cap when R2 is not configured
+      if (!isR2Configured() && isSupabaseAdminConfigured() && buffer.length > MAX_SUPABASE_OBJECT_BYTES) {
+        return NextResponse.json({
+          ok: true,
+          url: sourceUrl,
+          storage: 'remote',
+        });
+      }
 
       const saved = await uploadBufferToStorage({
         workspaceId,

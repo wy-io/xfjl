@@ -22,6 +22,9 @@ export async function GET() {
       user: {
         id: ctx.userId,
         email: ctx.email,
+        displayName: ctx.displayName || '',
+        avatarUrl: ctx.avatarUrl || '',
+        bio: ctx.bio || '',
         isDemo: ctx.isDemo,
       },
       supabaseConfigured: isSupabaseConfigured(),

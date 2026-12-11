@@ -13,6 +13,9 @@ import type { ApiConfigPublic, Product, Workspace } from '@/lib/types';
 export interface AuthUserInfo {
   id: string;
   email: string;
+  displayName?: string;
+  avatarUrl?: string;
+  bio?: string;
   isDemo: boolean;
 }
 
@@ -30,6 +33,11 @@ interface WorkspaceContextValue {
   refreshWorkspaces: () => Promise<void>;
   refreshApiConfigs: (workspaceId?: string) => Promise<void>;
   refreshProducts: (workspaceId?: string) => Promise<void>;
+  updateUserProfile: (patch: {
+    displayName?: string;
+    avatarUrl?: string;
+    bio?: string;
+  }) => Promise<AuthUserInfo>;
   createWorkspace: (name: string) => Promise<Workspace>;
   createInviteCode: (role?: 'admin' | 'member') => Promise<string>;
   joinWorkspaceByCode: (code: string) => Promise<Workspace>;
@@ -192,6 +200,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [refreshWorkspaces, setActiveWorkspaceId]
   );
 
+  const updateUserProfile = useCallback(
+    async (patch: {
+      displayName?: string;
+      avatarUrl?: string;
+      bio?: string;
+    }): Promise<AuthUserInfo> => {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || '保存个人设置失败');
+      }
+      const nextUser: AuthUserInfo = data.profile;
+      setUser(nextUser);
+      return nextUser;
+    },
+    []
+  );
+
   const activeWorkspace = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null,
     [workspaces, activeWorkspaceId]
@@ -211,6 +241,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     refreshWorkspaces,
     refreshApiConfigs,
     refreshProducts,
+    updateUserProfile,
     createWorkspace,
     createInviteCode,
     joinWorkspaceByCode,

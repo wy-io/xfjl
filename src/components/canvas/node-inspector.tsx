@@ -81,13 +81,13 @@ export function NodeInspector({
     kind === 'resultDisplay';
 
   return (
-    <aside className="absolute right-3 top-20 bottom-12 z-20 w-80 rounded-2xl border bg-card/95 backdrop-blur-md shadow-2xl flex flex-col overflow-hidden">
+    <aside className="dark absolute right-3 top-20 bottom-14 z-20 w-80 rounded-3xl border border-white/12 bg-[#19191f]/95 text-zinc-100 backdrop-blur-2xl shadow-2xl flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between border-b px-3.5 py-2.5 bg-slate-50/70">
+      <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5 bg-white/[0.03]">
         <div className="flex items-center gap-2 min-w-0">
-          <SlidersHorizontal className="h-4 w-4 text-indigo-600 shrink-0" />
-          <span className="text-xs font-semibold truncate">节点属性面板</span>
-          <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+          <SlidersHorizontal className="h-4 w-4 text-sky-400 shrink-0" />
+          <span className="text-xs font-semibold truncate">高级节点参数</span>
+          <Badge variant="outline" className="text-[10px] font-mono shrink-0 border-white/15 text-zinc-300">
             {kind}
           </Badge>
         </div>
@@ -437,7 +437,7 @@ export function NodeInspector({
       </div>
 
       {/* Footer Quick Actions */}
-      <div className="border-t bg-slate-50/70 p-3 space-y-2">
+      <div className="border-t border-white/10 bg-white/[0.03] p-3 space-y-2">
         <div className="grid grid-cols-2 gap-2">
           {canRun && (
             <Button

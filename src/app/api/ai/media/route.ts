@@ -82,6 +82,13 @@ export async function POST(request: NextRequest) {
     const referenceImageUrl = body.reference_image_url
       ? String(body.reference_image_url)
       : null;
+    const referenceImageUrls: string[] = Array.isArray(body.reference_image_urls)
+      ? body.reference_image_urls
+          .map((u: unknown) => String(u || '').trim())
+          .filter(Boolean)
+      : referenceImageUrl
+        ? [referenceImageUrl]
+        : [];
     const endFrameImageUrl = body.end_frame_image_url
       ? String(body.end_frame_image_url)
       : null;
@@ -117,7 +124,9 @@ export async function POST(request: NextRequest) {
       fps,
       cameraMovement,
       batchCount,
-      hasReferenceImage: Boolean(referenceImageUrl),
+      hasReferenceImage: Boolean(referenceImageUrl || referenceImageUrls.length > 0),
+      referenceImageCount: referenceImageUrls.length,
+      referenceImageUrls,
       hasEndFrameImage: Boolean(endFrameImageUrl),
       providerName: resolvedCfg?.display_name || '演示模拟模式',
     };
@@ -164,7 +173,8 @@ export async function POST(request: NextRequest) {
           aspectRatio,
           resolution,
           batchCount,
-          referenceImageUrl,
+          referenceImageUrl: referenceImageUrl || referenceImageUrls[0] || null,
+          referenceImageUrls,
         });
 
         if (!res.ok) {

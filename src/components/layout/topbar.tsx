@@ -9,14 +9,19 @@ import {
   Cloud,
   Copy,
   HardDrive,
+  KeyRound,
   LogOut,
   Menu,
+  Moon,
   Plus,
+  Sun,
+  UserCog,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/components/providers/workspace-provider';
+import { useTheme } from '@/components/providers/theme-provider';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -52,6 +57,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const router = useRouter();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const {
     workspaces,
     activeWorkspace,
@@ -210,7 +216,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             {supabaseConfigured ? (
               <Badge
                 variant="outline"
-                className="gap-1 bg-emerald-50 text-emerald-700 border-emerald-200"
+                className="gap-1 bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
               >
                 <Cloud className="h-3 w-3" />
                 Supabase 云同步
@@ -218,7 +224,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             ) : (
               <Badge
                 variant="outline"
-                className="gap-1 bg-amber-50 text-amber-700 border-amber-200"
+                className="gap-1 bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
                 title="未配置真实 Supabase 密钥时自动启用本地 JSON 持久化演示模式"
               >
                 <HardDrive className="h-3 w-3" />
@@ -229,40 +235,100 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             {r2Configured && (
               <Badge
                 variant="outline"
-                className="gap-1 bg-sky-50 text-sky-700 border-sky-200"
+                className="gap-1 bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30"
               >
                 R2 存储已连接
               </Badge>
             )}
           </div>
 
+          {/* 一键深色 / 浅色模式切换 */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            className="h-8 w-8 rounded-full"
+            title={resolvedTheme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
+            aria-label="切换深浅色主题"
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-4 w-4 text-amber-400" />
+            ) : (
+              <Moon className="h-4 w-4 text-slate-600" />
+            )}
+          </Button>
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-2">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
-                  {(user?.email || 'D').slice(0, 1).toUpperCase()}
-                </div>
-                <span className="hidden sm:inline max-w-[140px] truncate text-xs text-muted-foreground">
-                  {user?.email || 'demo@local.workspace'}
+              <Button variant="ghost" size="sm" className="gap-2 pl-1.5 pr-2.5">
+                {user?.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt="用户头像"
+                    className="h-7 w-7 rounded-full object-cover border border-border shadow-xs"
+                  />
+                ) : (
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+                    {(user?.displayName || user?.email || 'D')
+                      .slice(0, 1)
+                      .toUpperCase()}
+                  </div>
+                )}
+                <span className="hidden sm:inline max-w-[140px] truncate text-xs font-medium text-foreground">
+                  {user?.displayName || user?.email || 'demo@local.workspace'}
                 </span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuLabel>
-                <div className="text-xs font-medium text-foreground truncate">
-                  {user?.email || '本地演示账号'}
-                </div>
-                <div className="text-[11px] font-normal text-muted-foreground">
-                  {supabaseConfigured ? '已开启云端 RLS 安全隔离' : '本地演示工作台'}
+                <div className="flex items-center gap-2.5">
+                  {user?.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.avatarUrl}
+                      alt="用户头像"
+                      className="h-9 w-9 shrink-0 rounded-full object-cover border border-border"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
+                      {(user?.displayName || user?.email || 'D')
+                        .slice(0, 1)
+                        .toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-foreground truncate">
+                      {user?.displayName || user?.email || '本地演示账号'}
+                    </div>
+                    <div className="text-[11px] font-normal text-muted-foreground truncate">
+                      {user?.email || (supabaseConfigured ? '云端账号' : '本地演示工作台')}
+                    </div>
+                  </div>
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => router.push('/settings/profile')}>
+                <UserCog className="h-4 w-4" />
+                <span>个人设置 & 更换头像</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleTheme}>
+                {resolvedTheme === 'dark' ? (
+                  <Sun className="h-4 w-4 text-amber-400" />
+                ) : (
+                  <Moon className="h-4 w-4 text-indigo-500" />
+                )}
+                <span>
+                  {resolvedTheme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+                </span>
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setInviteOpen(true)}>
                 <Users className="h-4 w-4" />
                 <span>团队空间协作</span>
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => router.push('/settings/api')}>
-                <span>API 密钥管理中心</span>
+                <KeyRound className="h-4 w-4" />
+                <span>API 统一管理中心</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleSignOut} className="text-destructive">

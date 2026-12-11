@@ -13,6 +13,7 @@ import {
   addEdge,
   Background,
   BackgroundVariant,
+  ConnectionMode,
   Controls,
   MarkerType,
   MiniMap,
@@ -32,9 +33,12 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Eraser,
   FileImage,
   FileText,
+  Film,
   FolderPlus,
+  ImagePlus,
   Layers,
   LayoutGrid,
   LayoutTemplate,
@@ -47,11 +51,12 @@ import {
   RefreshCw,
   RotateCw,
   Save,
+  ScrollText,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Undo2,
   Upload,
-  Workflow,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -68,6 +73,14 @@ import {
   VideoGenNode,
   type WorkflowNode,
 } from '@/components/canvas/custom-nodes';
+import {
+  EmptyCanvasLaunchpad,
+  type LaunchpadActionType,
+} from '@/components/canvas/empty-canvas-launchpad';
+import {
+  FloatingNodeComposer,
+  type CanvasReferenceItem,
+} from '@/components/canvas/floating-node-composer';
 import { NodeInspector } from '@/components/canvas/node-inspector';
 import {
   CANVAS_NODE_PALETTE,
@@ -121,17 +134,28 @@ const nodeTypes = {
 
 const SOURCE_ONLY_KINDS = new Set<string>(['productInput', 'assetInput', 'textNote']);
 
+const NODE_LABEL_PREFIX: Record<CanvasNodeKind, string> = {
+  imageGen: '图片节点',
+  videoGen: '视频节点',
+  llmFission: '剧本节点',
+  storyboard: '分镜节点',
+  textNote: '提示词卡片',
+  productInput: '产品节点',
+  assetInput: '素材节点',
+  resultDisplay: '成果节点',
+};
+
 const DEFAULT_EDGE_OPTIONS = {
-  type: 'smoothstep',
+  type: 'default',
   markerEnd: {
     type: MarkerType.ArrowClosed,
-    width: 18,
-    height: 18,
-    color: '#64748b',
+    width: 16,
+    height: 16,
+    color: '#94a3b8',
   },
   style: {
-    strokeWidth: 2,
-    stroke: '#94a3b8',
+    strokeWidth: 2.2,
+    stroke: '#71717a',
   },
 };
 
@@ -221,37 +245,59 @@ function topoSortSubset(subsetIds: Set<string>, edges: Edge[]): string[] {
   return sorted;
 }
 
+function pickBestHandles(
+  src: WorkflowNode,
+  tgt: WorkflowNode
+): { sourceHandle: string; targetHandle: string } {
+  const sw = src.measured?.width || 340;
+  const sh = src.measured?.height || 230;
+  const tw = tgt.measured?.width || 340;
+  const th = tgt.measured?.height || 230;
+
+  const dx = tgt.position.x + tw / 2 - (src.position.x + sw / 2);
+  const dy = tgt.position.y + th / 2 - (src.position.y + sh / 2);
+
+  if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+    return dy < 0
+      ? { sourceHandle: 'top', targetHandle: 'bottom' }
+      : { sourceHandle: 'bottom', targetHandle: 'top' };
+  }
+  return dx >= 0
+    ? { sourceHandle: 'right', targetHandle: 'left' }
+    : { sourceHandle: 'left', targetHandle: 'right' };
+}
+
 function buildDefaultNodeData(
   kind: CanvasNodeKind,
+  seqLabel: string,
   extra?: Partial<CanvasNodeData>
 ): CanvasNodeData {
-  const meta = CANVAS_NODE_PALETTE.find((n) => n.type === kind);
   const base: CanvasNodeData = {
-    label: meta?.title || '节点',
+    label: seqLabel,
     status: SOURCE_ONLY_KINDS.has(kind) ? 'done' : 'idle',
   };
   if (kind === 'textNote') {
     base.noteText = '';
   } else if (kind === 'llmFission') {
-    base.fissionMode = 'short_video';
-    base.instruction = '根据上游产品卖点生成高转化短视频口播稿';
+    base.fissionMode = 'original_script';
+    base.instruction = '';
     base.outputText = '';
   } else if (kind === 'storyboard') {
     base.shotCount = 3;
-    base.aspectRatio = '9:16';
+    base.aspectRatio = '16:9';
     base.selectedShotIndex = 0;
     base.shots = [];
   } else if (kind === 'imageGen') {
-    base.aspectRatio = '9:16';
+    base.aspectRatio = '16:9';
     base.mediaMode = 't2i';
     base.batchCount = 1;
-    base.resolution = '1024x1024';
+    base.resolution = '1920x1080';
   } else if (kind === 'videoGen') {
-    base.aspectRatio = '9:16';
+    base.aspectRatio = '16:9';
     base.mediaMode = 'i2v';
     base.durationSec = 5;
     base.resolution = '720p';
-    base.cameraMovement = 'static';
+    base.cameraMovement = 'push_in';
     base.fps = 24;
   } else if (kind === 'resultDisplay') {
     base.status = 'idle';
@@ -294,6 +340,7 @@ function CanvasEditor() {
 
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const multiUploadInputRef = useRef<HTMLInputElement | null>(null);
   const lastPaneClickRef = useRef<{ time: number; x: number; y: number }>({
     time: 0,
     x: 0,
@@ -310,25 +357,22 @@ function CanvasEditor() {
 
   const [workflows, setWorkflows] = useState<CanvasWorkflow[]>([]);
   const [activeWorkflowId, setActiveWorkflowId] = useState<string>('');
-  const [workflowName, setWorkflowName] = useState('爆款短视频全链路生产流');
+  const [workflowName, setWorkflowName] = useState('无标题创作画布');
   const [assets, setAssets] = useState<Asset[]>([]);
 
-  // Inspector & drawers
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [newWfOpen, setNewWfOpen] = useState(false);
   const [newWfName, setNewWfName] = useState('');
 
-  // Execution & Save status
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<'saved' | 'dirty' | 'saving'>('saved');
   const [isRunningAll, setIsRunningAll] = useState(false);
   const [archivingAll, setArchivingAll] = useState(false);
   const [zoomPercent, setZoomPercent] = useState<number>(100);
 
-  // Undo / Redo & Clipboard
   const [past, setPast] = useState<HistorySnapshot[]>([]);
   const [future, setFuture] = useState<HistorySnapshot[]>([]);
   const clipboardRef = useRef<WorkflowNode | null>(null);
@@ -348,13 +392,56 @@ function CanvasEditor() {
     screenY: 0,
   });
 
-  // STRICT ISOLATION: text configs only for LLM/storyboard
   const activeTextConfigs = useMemo(
     () =>
       apiConfigs.filter(
         (c) => c.is_active && c.api_type === 'text' && (c.models || []).length > 0
       ),
     [apiConfigs]
+  );
+
+  const getNextSeqLabel = useCallback((kind: CanvasNodeKind) => {
+    const prefix = NODE_LABEL_PREFIX[kind] || '节点';
+    const count = nodesRef.current.filter((n) => n.type === kind).length + 1;
+    return `${prefix} ${count}`;
+  }, []);
+
+  const getDefaultConfigBinding = useCallback(
+    (kind: CanvasNodeKind): { configId?: string; model?: string } => {
+      if (kind === 'imageGen') {
+        const defImg =
+          apiConfigs.find(
+            (c) =>
+              c.is_active &&
+              c.api_type === 'image' &&
+              c.is_default &&
+              c.image_models.length > 0
+          ) ||
+          apiConfigs.find(
+            (c) => c.is_active && c.api_type === 'image' && c.image_models.length > 0
+          );
+        if (defImg) return { configId: defImg.id, model: defImg.image_models[0] };
+      } else if (kind === 'videoGen') {
+        const defVid =
+          apiConfigs.find(
+            (c) =>
+              c.is_active &&
+              c.api_type === 'video' &&
+              c.is_default &&
+              c.video_models.length > 0
+          ) ||
+          apiConfigs.find(
+            (c) => c.is_active && c.api_type === 'video' && c.video_models.length > 0
+          );
+        if (defVid) return { configId: defVid.id, model: defVid.video_models[0] };
+      } else if (kind === 'llmFission' || kind === 'storyboard') {
+        const defTxt =
+          activeTextConfigs.find((c) => c.is_default) || activeTextConfigs[0];
+        if (defTxt) return { configId: defTxt.id, model: defTxt.models[0] };
+      }
+      return {};
+    },
+    [apiConfigs, activeTextConfigs]
   );
 
   const pushHistory = useCallback(() => {
@@ -425,15 +512,21 @@ function CanvasEditor() {
       setWorkflowName(wf.name);
       setNodes((wf.nodes || []) as WorkflowNode[]);
       setEdges((wf.edges || []) as Edge[]);
+      setSelectedNodeId(null);
       setPast([]);
       setFuture([]);
       setSaveState('saved');
       setTimeout(() => {
-        if (wf.viewport && typeof wf.viewport.zoom === 'number' && wf.viewport.zoom > 0.1) {
-          setViewport(wf.viewport, { duration: 150 });
-          setZoomPercent(Math.round(wf.viewport.zoom * 100));
+        if ((wf.nodes || []).length > 0) {
+          if (wf.viewport && typeof wf.viewport.zoom === 'number' && wf.viewport.zoom > 0.1) {
+            setViewport(wf.viewport, { duration: 150 });
+            setZoomPercent(Math.round(wf.viewport.zoom * 100));
+          } else {
+            fitView({ padding: 0.22 });
+          }
         } else {
-          fitView({ padding: 0.18 });
+          setViewport({ x: 0, y: 0, zoom: 1 });
+          setZoomPercent(100);
         }
         hydratedRef.current = true;
       }, 90);
@@ -459,17 +552,17 @@ function CanvasEditor() {
         (requestedWfId && list.find((w) => w.id === requestedWfId)) || list[0];
       applyWorkflowToCanvas(target);
     } else {
-      const tpl = CANVAS_TEMPLATES[0].build(products[0]?.id || '');
       setActiveWorkflowId('');
-      setWorkflowName(CANVAS_TEMPLATES[0].name);
-      setNodes(tpl.nodes as WorkflowNode[]);
-      setEdges(tpl.edges as Edge[]);
+      setWorkflowName('无标题创作画布');
+      setNodes([]);
+      setEdges([]);
+      setSelectedNodeId(null);
       setTimeout(() => {
-        fitView({ padding: 0.18 });
+        setViewport({ x: 0, y: 0, zoom: 1 });
         hydratedRef.current = true;
-      }, 90);
+      }, 60);
     }
-  }, [activeWorkspaceId, products, searchParams, applyWorkflowToCanvas, setNodes, setEdges, fitView]);
+  }, [activeWorkspaceId, searchParams, applyWorkflowToCanvas, setNodes, setEdges, setViewport]);
 
   useEffect(() => {
     loadAssets();
@@ -504,7 +597,7 @@ function CanvasEditor() {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              name: workflowName.trim() || '未命名画布工作流',
+              name: workflowName.trim() || '无标题创作画布',
               nodes: cleanNodes,
               edges: cleanEdges,
               viewport: vp,
@@ -523,14 +616,14 @@ function CanvasEditor() {
             prev.map((w) => (w.id === data.workflow.id ? data.workflow : w))
           );
           setSaveState('saved');
-          if (!silent) toast.success('工作流画布已保存到云端');
+          if (!silent) toast.success('画布已保存');
         } else {
           const res = await fetch('/api/canvas/workflows', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               workspace_id: activeWorkspaceId,
-              name: workflowName.trim() || '新建画布工作流',
+              name: workflowName.trim() || '无标题创作画布',
               nodes: cleanNodes,
               edges: cleanEdges,
               viewport: vp,
@@ -548,7 +641,7 @@ function CanvasEditor() {
           setWorkflows((prev) => [data.workflow, ...prev]);
           setActiveWorkflowId(data.workflow.id);
           setSaveState('saved');
-          if (!silent) toast.success('已创建并保存新工作流');
+          if (!silent) toast.success('已创建并保存画布');
         }
       } finally {
         setSaving(false);
@@ -557,7 +650,7 @@ function CanvasEditor() {
     [activeWorkspaceId, activeWorkflowId, workflowName, getViewport]
   );
 
-  // Debounced Auto-Save (2 seconds after dirty change for persisted workflows)
+  // Debounced Auto-Save
   useEffect(() => {
     if (!hydratedRef.current || !activeWorkflowId || saveState !== 'dirty') return;
     const timer = setTimeout(() => {
@@ -575,16 +668,15 @@ function CanvasEditor() {
   const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeWorkspaceId || !newWfName.trim()) return;
-    const tpl = CANVAS_TEMPLATES[0].build(products[0]?.id || '');
     const res = await fetch('/api/canvas/workflows', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         workspace_id: activeWorkspaceId,
         name: newWfName.trim(),
-        description: '自定义可视化工作流',
-        nodes: tpl.nodes,
-        edges: tpl.edges,
+        description: '自由创作无限画布',
+        nodes: [],
+        edges: [],
       }),
     });
     if (res.ok) {
@@ -593,9 +685,20 @@ function CanvasEditor() {
       applyWorkflowToCanvas(data.workflow);
       setNewWfName('');
       setNewWfOpen(false);
-      toast.success('已创建新工作流画布');
+      toast.success('已新建空白创作画布');
     }
   };
+
+  const handleClearCanvas = useCallback(() => {
+    if (nodesRef.current.length === 0) return;
+    pushHistory();
+    setNodes([]);
+    setEdges([]);
+    setSelectedNodeId(null);
+    setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 180 });
+    setZoomPercent(100);
+    toast.success('已清空画布（可按 Ctrl+Z 撤销）');
+  }, [pushHistory, setNodes, setEdges, setViewport]);
 
   const handleDeleteCurrentWorkflow = async () => {
     if (!activeWorkflowId) return;
@@ -608,13 +711,13 @@ function CanvasEditor() {
       if (rest.length > 0) {
         applyWorkflowToCanvas(rest[0]);
       } else {
-        const tpl = CANVAS_TEMPLATES[0].build(products[0]?.id || '');
         setActiveWorkflowId('');
-        setWorkflowName(CANVAS_TEMPLATES[0].name);
-        setNodes(tpl.nodes as WorkflowNode[]);
-        setEdges(tpl.edges as Edge[]);
+        setWorkflowName('无标题创作画布');
+        setNodes([]);
+        setEdges([]);
+        setSelectedNodeId(null);
       }
-      toast.success('已删除当前画布工作流');
+      toast.success('已删除当前画布');
     }
   };
 
@@ -626,15 +729,15 @@ function CanvasEditor() {
     setNodes(built.nodes as WorkflowNode[]);
     setEdges(built.edges as Edge[]);
     setWorkflowName(tpl.name);
+    setSelectedNodeId(built.nodes[0]?.id || null);
     setTemplateOpen(false);
-    toast.success(`已套用模板「${tpl.name}」`);
-    setTimeout(() => fitView({ padding: 0.18 }), 80);
+    toast.success(`已加载模板「${tpl.name}」`);
+    setTimeout(() => fitView({ padding: 0.22, duration: 200 }), 80);
   };
 
-  // Export / Import JSON
   const handleExportJson = () => {
     const payload = {
-      version: '2.1',
+      version: '3.1',
       name: workflowName,
       exportedAt: new Date().toISOString(),
       viewport: getViewport(),
@@ -658,10 +761,10 @@ function CanvasEditor() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${workflowName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workflow'}.json`;
+    a.download = `${workflowName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'canvas'}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('已导出工作流 JSON 文件');
+    toast.success('已导出画布 JSON');
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -680,7 +783,7 @@ function CanvasEditor() {
       if (parsed.name) setWorkflowName(String(parsed.name));
       setSaveState('dirty');
       toast.success(`已导入 ${parsed.nodes.length} 个节点`);
-      setTimeout(() => fitView({ padding: 0.18 }), 80);
+      setTimeout(() => fitView({ padding: 0.22 }), 80);
     } catch {
       toast.error('导入失败，请检查 JSON 文件格式');
     } finally {
@@ -724,8 +827,8 @@ function CanvasEditor() {
     columns.forEach((ids, colIdx) => {
       ids.forEach((id, rowIdx) => {
         posMap.set(id, {
-          x: 60 + colIdx * 390,
-          y: 80 + rowIdx * 310,
+          x: 80 + colIdx * 450,
+          y: 120 + rowIdx * 320,
         });
       });
     });
@@ -736,8 +839,8 @@ function CanvasEditor() {
         position: posMap.get(n.id) || n.position,
       }))
     );
-    toast.success('已按拓扑层级自动整理排版');
-    setTimeout(() => fitView({ padding: 0.18 }), 80);
+    toast.success('已自动对齐排版');
+    setTimeout(() => fitView({ padding: 0.22, duration: 200 }), 80);
   }, [setNodes, fitView, pushHistory]);
 
   const updateNodeData = useCallback(
@@ -791,12 +894,12 @@ function CanvasEditor() {
         id: newId,
         selected: true,
         position: {
-          x: target.position.x + 56,
-          y: target.position.y + 56,
+          x: target.position.x + 64,
+          y: target.position.y + 64,
         },
         data: {
           ...structuredClone(target.data),
-          label: `${target.data.label} (副本)`,
+          label: `${target.data.label} 副本`,
         },
       };
       setNodes((nds) => [
@@ -809,12 +912,66 @@ function CanvasEditor() {
     [setNodes, pushHistory]
   );
 
+  const fanOutStoryboardShots = useCallback(
+    (sbNodeId: string) => {
+      const sbNode = nodesRef.current.find((n) => n.id === sbNodeId);
+      const shots = sbNode?.data.shots || [];
+      if (!sbNode || shots.length === 0) {
+        toast.info('请先运行分镜节点拆解出镜头后再展开');
+        return;
+      }
+
+      pushHistory();
+      const imgBinding = getDefaultConfigBinding('imageGen');
+      const ratio = sbNode.data.aspectRatio || '16:9';
+      const newNodes: WorkflowNode[] = [];
+      const newEdges: Edge[] = [];
+
+      shots.forEach((shot, idx) => {
+        const nid = `node-imageGen-${Date.now().toString(36)}-${idx}`;
+        const offsetY = (idx - (shots.length - 1) / 2) * 300;
+        newNodes.push({
+          id: nid,
+          type: 'imageGen',
+          selected: idx === 0,
+          position: {
+            x: sbNode.position.x + 460,
+            y: sbNode.position.y + offsetY,
+          },
+          data: buildDefaultNodeData('imageGen', `镜头 ${shot.shot_number} 画面`, {
+            ...imgBinding,
+            aspectRatio: ratio,
+            promptOverride: `${shot.prompt_en} (${shot.visual_zh})`,
+            negativePrompt: shot.negative_prompt,
+          }),
+        });
+        newEdges.push({
+          id: `e-${sbNodeId}-${nid}`,
+          source: sbNodeId,
+          target: nid,
+          sourceHandle: 'right',
+          targetHandle: 'left',
+        });
+      });
+
+      setNodes((nds) => [
+        ...nds.map((n) => ({ ...n, selected: false })),
+        ...newNodes,
+      ]);
+      setEdges((eds) => [...eds, ...newEdges]);
+      setSelectedNodeId(newNodes[0]?.id || null);
+      toast.success(`已将 ${shots.length} 个分镜展开为独立图片节点`);
+      setTimeout(() => fitView({ padding: 0.22, duration: 220 }), 80);
+    },
+    [pushHistory, getDefaultConfigBinding, setNodes, setEdges, fitView]
+  );
+
   const openQuickAddFromNode = useCallback(
     (nodeId: string) => {
       const node = nodesRef.current.find((n) => n.id === nodeId);
       if (!node) return;
       const targetFlowPos = {
-        x: node.position.x + 390,
+        x: node.position.x + 450,
         y: node.position.y,
       };
       const screenPt = flowToScreenPosition(targetFlowPos);
@@ -836,7 +993,7 @@ function CanvasEditor() {
     [flowToScreenPosition]
   );
 
-  // Global keyboard shortcuts: `/`, Ctrl+Z, Ctrl+Shift+Z, Ctrl+C, Ctrl+V, Ctrl+S, `0`
+  // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -874,7 +1031,7 @@ function CanvasEditor() {
         const found = nodesRef.current.find((n) => n.id === selectedNodeId);
         if (found) {
           clipboardRef.current = structuredClone(found);
-          toast.info(`已复制节点「${found.data.label}」`);
+          toast.info(`已复制「${found.data.label}」`);
         }
         return;
       }
@@ -888,10 +1045,10 @@ function CanvasEditor() {
           ...structuredClone(src),
           id: newId,
           selected: true,
-          position: { x: src.position.x + 60, y: src.position.y + 60 },
+          position: { x: src.position.x + 64, y: src.position.y + 64 },
           data: {
             ...structuredClone(src.data),
-            label: `${src.data.label} (粘贴)`,
+            label: `${src.data.label} 副本`,
           },
         };
         clipboardRef.current = pasted;
@@ -906,7 +1063,7 @@ function CanvasEditor() {
 
       if (e.key === '0' && !mod) {
         e.preventDefault();
-        fitView({ padding: 0.18, duration: 200 });
+        fitView({ padding: 0.22, duration: 200 });
         return;
       }
 
@@ -944,6 +1101,7 @@ function CanvasEditor() {
     screenToFlowPosition,
   ]);
 
+  // Collect ALL upstream references cleanly without overwriting
   const collectUpstreamContext = useCallback(
     (targetId: string) => {
       const currentNodes = nodesRef.current;
@@ -972,21 +1130,48 @@ function CanvasEditor() {
         .map((id) => currentNodes.find((n) => n.id === id))
         .filter((n): n is WorkflowNode => Boolean(n));
 
+      const directSourceIds = new Set(
+        currentEdges.filter((e) => e.target === targetId).map((e) => e.source)
+      );
+
       let product: Product | null = null;
       const noteTexts: string[] = [];
       const customHooks: string[] = [];
       const assetTexts: string[] = [];
       const llmOutputs: string[] = [];
+      const mediaContextNotes: string[] = [];
       let activeShot: StoryboardPromptCard | null = null;
-      let referenceImageUrl = '';
-      let latestResultUrl = '';
-      let latestOutputText = '';
+
+      const referenceImages: CanvasReferenceItem[] = [];
+      const allUpstreamRefs: CanvasReferenceItem[] = [];
+      const seenUrls = new Set<string>();
+
+      const addMediaRef = (item: CanvasReferenceItem) => {
+        if (item.url && !seenUrls.has(item.url)) {
+          seenUrls.add(item.url);
+          referenceImages.push(item);
+        }
+        if (directSourceIds.has(item.sourceNodeId || '') || item.url) {
+          if (!allUpstreamRefs.some((r) => r.id === item.id)) {
+            allUpstreamRefs.push(item);
+          }
+        }
+      };
 
       for (const anc of ancestors) {
+        const isDirect = directSourceIds.has(anc.id);
         if (anc.type === 'textNote') {
           if (anc.data.noteText?.trim()) {
             noteTexts.push(anc.data.noteText.trim());
-            latestOutputText = anc.data.noteText.trim();
+          }
+          if (isDirect) {
+            allUpstreamRefs.push({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '文本卡片',
+              url: '',
+              kind: 'text',
+            });
           }
         } else if (anc.type === 'productInput') {
           if (anc.data.productId) {
@@ -995,32 +1180,64 @@ function CanvasEditor() {
           if (anc.data.customHookNote) {
             customHooks.push(anc.data.customHookNote);
           }
-          if (!referenceImageUrl && product?.reference_images?.[0]) {
-            referenceImageUrl = product.reference_images[0];
+          if (product?.reference_images?.[0]) {
+            addMediaRef({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || product.name,
+              url: product.reference_images[0],
+              kind: 'image',
+            });
           }
         } else if (anc.type === 'assetInput') {
           const found = assets.find((a) => a.id === anc.data.assetId);
           const text = anc.data.assetContent || found?.content || '';
           const fileUrl = anc.data.assetFileUrl || found?.file_url || '';
-          if (text) {
-            assetTexts.push(text);
-            latestOutputText = text;
-          }
+          if (text) assetTexts.push(text);
           if (fileUrl) {
-            referenceImageUrl = fileUrl;
-            latestResultUrl = fileUrl;
+            addMediaRef({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.assetTitle || anc.data.label || '素材',
+              url: fileUrl,
+              kind: anc.data.assetType === 'video' ? 'video' : 'image',
+            });
+          } else if (isDirect) {
+            allUpstreamRefs.push({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '文本素材',
+              url: '',
+              kind: 'text',
+            });
           }
         } else if (anc.type === 'llmFission') {
           if (anc.data.outputText) {
             llmOutputs.push(anc.data.outputText);
-            latestOutputText = anc.data.outputText;
+          }
+          if (isDirect) {
+            allUpstreamRefs.push({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '剧本节点',
+              url: '',
+              kind: 'text',
+            });
           }
         } else if (anc.type === 'storyboard') {
           const shots = anc.data.shots || [];
           const idx = anc.data.selectedShotIndex ?? 0;
           if (shots[idx]) {
             activeShot = shots[idx];
-            latestOutputText = `${shots[idx].visual_zh}\n${shots[idx].prompt_en}`;
+          }
+          if (isDirect) {
+            allUpstreamRefs.push({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '分镜节点',
+              url: '',
+              kind: 'text',
+            });
           }
         } else if (anc.type === 'imageGen') {
           const chosen =
@@ -1028,23 +1245,71 @@ function CanvasEditor() {
             anc.data.resultUrl ||
             '';
           if (chosen) {
-            referenceImageUrl = chosen;
-            latestResultUrl = chosen;
+            addMediaRef({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '图片节点',
+              url: chosen,
+              kind: 'image',
+            });
+          } else if (isDirect) {
+            allUpstreamRefs.push({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '图片节点',
+              url: '',
+              kind: 'image',
+            });
+          }
+          if (anc.data.promptOverride) {
+            mediaContextNotes.push(`上游「${anc.data.label}」画面：${anc.data.promptOverride}`);
           }
         } else if (anc.type === 'videoGen') {
           if (anc.data.resultUrl) {
-            latestResultUrl = anc.data.resultUrl;
+            addMediaRef({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '视频节点',
+              url: anc.data.resultUrl,
+              kind: 'video',
+            });
+          } else if (isDirect) {
+            allUpstreamRefs.push({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '视频节点',
+              url: '',
+              kind: 'video',
+            });
+          }
+          if (anc.data.promptOverride) {
+            mediaContextNotes.push(`上游「${anc.data.label}」视频：${anc.data.promptOverride}`);
           }
         } else if (anc.type === 'resultDisplay') {
           if (anc.data.resultUrl) {
-            referenceImageUrl = anc.data.resultUrl;
-            latestResultUrl = anc.data.resultUrl;
+            addMediaRef({
+              id: `ref-${anc.id}`,
+              sourceNodeId: anc.id,
+              label: anc.data.label || '成果节点',
+              url: anc.data.resultUrl,
+              kind: /\.(mp4|webm|mov)(\?|$)/i.test(anc.data.resultUrl)
+                ? 'video'
+                : 'image',
+            });
           }
           if (anc.data.outputText) {
-            latestOutputText = anc.data.outputText;
+            llmOutputs.push(anc.data.outputText);
           }
         }
       }
+
+      const latestResultUrl = referenceImages[referenceImages.length - 1]?.url || '';
+      const latestOutputText =
+        (activeShot ? `${activeShot.visual_zh}\n${activeShot.prompt_en}` : '') ||
+        llmOutputs[llmOutputs.length - 1] ||
+        noteTexts[noteTexts.length - 1] ||
+        assetTexts[assetTexts.length - 1] ||
+        '';
 
       return {
         product,
@@ -1052,8 +1317,12 @@ function CanvasEditor() {
         customHooks,
         assetTexts,
         llmOutputs,
+        mediaContextNotes,
         activeShot,
-        referenceImageUrl,
+        referenceImages,
+        allUpstreamRefs,
+        referenceImageUrl: referenceImages[0]?.url || '',
+        endFrameImageUrl: referenceImages[1]?.url || '',
         latestResultUrl,
         latestOutputText,
       };
@@ -1070,8 +1339,8 @@ function CanvasEditor() {
                 ...e,
                 animated,
                 style: animated
-                  ? { strokeWidth: 2.5, stroke: '#4f46e5' }
-                  : { strokeWidth: 2, stroke: '#94a3b8' },
+                  ? { strokeWidth: 2.5, stroke: '#38bdf8' }
+                  : { strokeWidth: 2.2, stroke: '#71717a' },
               }
             : e
         )
@@ -1114,18 +1383,20 @@ function CanvasEditor() {
 
         if (node.type === 'llmFission') {
           const modeLabelMap: Record<string, string> = {
+            original_script:
+              '原创短剧/漫剧分场剧本（含角色性格、场景光影氛围、冲突动作与精炼台词，节奏紧凑可直接用于分镜拆解）',
             hooks: '前 3 秒黄金痛点钩子（输出 5 条不同情绪切入句式）',
             short_video: '短视频带货口播稿（150-220字，含黄金开头+卖点+转化）',
             seeding_post: '小红书高互动种草图文（含3个爆款标题+正文+标签）',
             live_script: '直播间高转化逼单话术（痛点+核心卖点+限时机制）',
-            custom: '自定义电商内容创作',
+            custom: '自定义创意内容创作',
           };
-          const modeKey = node.data.fissionMode || 'short_video';
+          const modeKey = node.data.fissionMode || 'original_script';
           const scene = modeKey === 'live_script' ? 'live_script' : 'copywriting';
 
           const contextParts = [
             upstream.noteTexts.length
-              ? `上游文本/Prompt 输入：\n${upstream.noteTexts.join('\n\n')}`
+              ? `上游文本/灵感输入：\n${upstream.noteTexts.join('\n\n')}`
               : '',
             upstream.customHooks.length
               ? `上游产品补充亮点/机制：\n${upstream.customHooks.join('\n')}`
@@ -1136,30 +1407,45 @@ function CanvasEditor() {
             upstream.llmOutputs.length
               ? `上游节点输出参考：\n${upstream.llmOutputs.join('\n\n')}`
               : '',
+            upstream.mediaContextNotes.length
+              ? `上游视觉节点参考：\n${upstream.mediaContextNotes.join('\n')}`
+              : '',
+            upstream.referenceImages.length
+              ? `上游已关联 ${upstream.referenceImages.length} 个视觉素材：${upstream.referenceImages
+                  .map((r, i) => `图${i + 1}(${r.label})`)
+                  .join('、')}`
+              : '',
           ].filter(Boolean);
 
           const validTextCfg =
-            activeTextConfigs.find((c) => c.id === node.data.configId) ||
+            (node.data.configId &&
+              activeTextConfigs.find((c) => c.id === node.data.configId)) ||
             activeTextConfigs.find((c) => c.is_default) ||
             activeTextConfigs[0];
-          const modelName = node.data.model || validTextCfg?.models[0];
+          const modelName = validTextCfg
+            ? node.data.configId
+              ? node.data.model || validTextCfg.models[0]
+              : validTextCfg.models[0]
+            : undefined;
+
+          const effectiveProductId = node.data.productId || upstream.product?.id;
 
           const res = await streamAiChat({
             workspaceId: activeWorkspaceId,
             configId: validTextCfg?.id,
             model: modelName,
-            productId: upstream.product?.id,
+            productId: effectiveProductId,
             scene,
             systemPrompt:
-              '你是画布工作流中的资深 AI 内容裂变节点。请直接输出高质量、可直接使用的中文正文，无需寒暄。',
+              '你是无限画布中的资深影视编剧与视觉创意总监。请直接输出高质量、画面感极强的中文剧本或文案正文，无需寒暄。',
             messages: [
               {
                 role: 'user',
                 content: [
-                  `任务类型：${modeLabelMap[modeKey] || modeKey}`,
+                  `创作任务：${modeLabelMap[modeKey] || modeKey}`,
                   node.data.instruction
-                    ? `节点补充指令：${node.data.instruction}`
-                    : '',
+                    ? `创作主题与具体要求：${node.data.instruction}`
+                    : '请创作一段极具视觉张力与反转魅力的短剧开场脚本',
                   ...contextParts,
                 ]
                   .filter(Boolean)
@@ -1181,15 +1467,20 @@ function CanvasEditor() {
           });
         } else if (node.type === 'storyboard') {
           const shotCount = node.data.shotCount || 3;
-          const aspectRatio = node.data.aspectRatio || '9:16';
+          const aspectRatio = node.data.aspectRatio || '16:9';
           const cfg =
-            activeTextConfigs.find((c) => c.is_default) || activeTextConfigs[0];
+            (node.data.configId &&
+              activeTextConfigs.find((c) => c.id === node.data.configId)) ||
+            activeTextConfigs.find((c) => c.is_default) ||
+            activeTextConfigs[0];
 
           const contextText = [
+            node.data.instruction || '',
             upstream.noteTexts.join('\n\n'),
             upstream.customHooks.join('\n'),
             upstream.llmOutputs.join('\n\n'),
             upstream.assetTexts.join('\n\n'),
+            upstream.mediaContextNotes.join('\n'),
           ]
             .filter(Boolean)
             .join('\n\n');
@@ -1201,15 +1492,15 @@ function CanvasEditor() {
             productId: upstream.product?.id,
             scene: 'storyboard',
             systemPrompt: [
-              '你是电商视觉导演与分镜提示词专家。',
+              '你是资深影视漫剧分镜导演与 AI 绘画提示词专家。',
               `请输出严格合法的 JSON 数组（包含 ${shotCount} 个分镜对象），不要输出 JSON 以外的说明文字。`,
               '字段要求：shot_number, shot_type, duration, visual_zh, prompt_en, negative_prompt, camera_movement, lighting_style, aspect_ratio, suggested_tool。',
             ].join('\n'),
             messages: [
               {
                 role: 'user',
-                content: `请基于以下上游脚本与产品信息拆解 ${shotCount} 个视觉分镜（比例 ${aspectRatio}）：\n\n${
-                  contextText || upstream.product?.name || '热销电商主推单品展示'
+                content: `请基于以下剧本/创意拆解 ${shotCount} 个连续视觉分镜（画面比例 ${aspectRatio}）：\n\n${
+                  contextText || upstream.product?.name || '电影感高张力都市奇幻漫剧开场'
                 }`,
               },
             ],
@@ -1231,31 +1522,70 @@ function CanvasEditor() {
           });
         } else if (node.type === 'imageGen' || node.type === 'videoGen') {
           const isVideo = node.type === 'videoGen';
-          const autoPrompt =
+
+          // Merge upstream connected media refs + local uploaded refs without losing any!
+          const mergedRefs: CanvasReferenceItem[] = [...upstream.referenceImages];
+          const seen = new Set(mergedRefs.map((r) => r.url));
+          const localUrls = Array.from(
+            new Set(
+              [
+                ...(node.data.referenceImageUrls || []),
+                ...(node.data.referenceImageUrl ? [node.data.referenceImageUrl] : []),
+              ].filter(Boolean)
+            )
+          );
+          localUrls.forEach((url, idx) => {
+            if (!seen.has(url)) {
+              seen.add(url);
+              mergedRefs.push({
+                id: `local-${idx}`,
+                label: `本地图${idx + 1}`,
+                url,
+                kind: 'image',
+              });
+            }
+          });
+
+          const refSummary = mergedRefs
+            .map((r, i) => `图${i + 1}(${r.label})`)
+            .join('、');
+
+          const basePrompt =
             node.data.promptOverride?.trim() ||
             upstream.activeShot?.prompt_en ||
             upstream.noteTexts[upstream.noteTexts.length - 1] ||
-            upstream.llmOutputs[0]?.slice(0, 260) ||
+            upstream.llmOutputs[0]?.slice(0, 280) ||
             (upstream.product
-              ? `Commercial studio shot of ${upstream.product.name}, ${upstream.product.selling_points.slice(0, 120)}`
-              : 'Minimalist e-commerce commercial visual, studio lighting, 8k');
+              ? `Cinematic commercial visual of ${upstream.product.name}, ${upstream.product.selling_points.slice(0, 120)}`
+              : '');
+
+          const autoPrompt =
+            mergedRefs.length >= 2
+              ? basePrompt
+                ? `${basePrompt}（多图参考融合：${refSummary}）`
+                : isVideo
+                  ? `以 ${refSummary} 作为首尾帧流畅运镜过渡生成视频大片`
+                  : `将 ${refSummary} 融合创作为一张全新高质量视觉作品，保持主体特征与光影统一`
+              : basePrompt || 'Cinematic masterpiece, dramatic lighting, ultra detailed, 8k';
 
           const aspectRatio =
             node.data.aspectRatio ||
             upstream.activeShot?.aspect_ratio ||
-            '9:16';
+            '16:9';
 
-          const mediaMode =
-            node.data.mediaMode ||
-            (isVideo
-              ? upstream.referenceImageUrl
+          const mediaMode = isVideo
+            ? mergedRefs.length >= 2
+              ? 'first_last_frame'
+              : mergedRefs.length === 1
                 ? 'i2v'
-                : 't2v'
-              : upstream.referenceImageUrl
-                ? 'i2i'
-                : 't2i');
+                : node.data.mediaMode || 't2v'
+            : mergedRefs.length >= 1
+              ? 'i2i'
+              : node.data.mediaMode || 't2i';
 
-          const batchCount = isVideo ? 1 : Math.min(4, Math.max(1, node.data.batchCount || 1));
+          const batchCount = isVideo
+            ? 1
+            : Math.min(4, Math.max(1, node.data.batchCount || 1));
 
           const submitRes = await fetch('/api/ai/media', {
             method: 'POST',
@@ -1271,17 +1601,23 @@ function CanvasEditor() {
               negative_prompt:
                 node.data.negativePrompt ||
                 upstream.activeShot?.negative_prompt ||
-                'blurry, watermark, low quality',
+                'blurry, watermark, low quality, deformed',
               aspect_ratio: aspectRatio,
-              resolution: node.data.resolution || (isVideo ? '720p' : '1024x1024'),
+              resolution:
+                node.data.resolution || (isVideo ? '720p' : '1920x1080'),
               duration_sec: isVideo ? node.data.durationSec || 5 : null,
               fps: isVideo ? node.data.fps || 24 : null,
-              camera_movement: isVideo ? node.data.cameraMovement || 'static' : null,
+              camera_movement: isVideo
+                ? node.data.cameraMovement || 'push_in'
+                : null,
               model_name:
                 node.data.model ||
-                (isVideo ? 'canvas-video-demo' : 'canvas-image-demo'),
+                (isVideo ? 'Wan2.1-I2V-Demo' : 'Seedream-3.0-Demo'),
               batch_count: batchCount,
-              reference_image_url: upstream.referenceImageUrl || null,
+              reference_image_url: mergedRefs[0]?.url || null,
+              end_frame_image_url:
+                isVideo && mergedRefs.length >= 2 ? mergedRefs[1]?.url : null,
+              reference_image_urls: mergedRefs.map((r) => r.url),
             }),
           });
 
@@ -1332,7 +1668,7 @@ function CanvasEditor() {
             lastRunSnapshot: {
               prompt: autoPrompt,
               model: currentTask.model_name,
-              providerName: currentTask.provider_name || '演示模式',
+              providerName: currentTask.provider_name || '内置引擎',
               executedAt: new Date().toISOString(),
             },
           });
@@ -1342,7 +1678,6 @@ function CanvasEditor() {
           status: 'error',
           errorMessage: err instanceof Error ? err.message : '节点运行失败',
         });
-        // Pause all downstream nodes so canvas never hangs
         const downstreamIds = getDownstreamIds(nodeId, edgesRef.current);
         for (const did of downstreamIds) {
           updateNodeData(did, { status: 'paused' });
@@ -1383,17 +1718,17 @@ function CanvasEditor() {
           ranCount += 1;
         }
         if (skippedCount > 0 && ranCount === 0) {
-          toast.info(`所有 ${skippedCount} 个节点均为最新结果，已智能复用（可点击「重跑全部」强制重新执行）`);
+          toast.info(`全部 ${skippedCount} 个节点均为最新结果（点击「重跑」可强制重新生成）`);
         } else if (skippedCount > 0) {
-          toast.success(`执行完成：运行 ${ranCount} 个节点，智能复用 ${skippedCount} 个未变更节点`);
-        } else {
-          toast.success('工作流节点已按依赖顺序执行完成');
+          toast.success(`执行完成：生成 ${ranCount} 个节点，复用 ${skippedCount} 个节点`);
+        } else if (ranCount > 1) {
+          toast.success('全链路节点已按顺序生成完成');
         }
       } catch (err) {
         toast.error(
           err instanceof Error
-            ? `节点执行失败，下游已自动暂停：${err.message}`
-            : '工作流执行中断，下游已暂停'
+            ? `节点执行中断：${err.message}`
+            : '执行中断，下游已自动暂停'
         );
       } finally {
         setIsRunningAll(false);
@@ -1413,7 +1748,7 @@ function CanvasEditor() {
     async (startNodeId: string) => {
       const downIds = getDownstreamIds(startNodeId, edgesRef.current);
       if (downIds.length === 0) {
-        toast.info('该节点下游暂无连接处理节点');
+        toast.info('该节点右侧暂无下游节点');
         return;
       }
       const sorted = topoSortSubset(new Set(downIds), edgesRef.current);
@@ -1424,6 +1759,10 @@ function CanvasEditor() {
 
   const handleRunAll = async (forceAll = false) => {
     const allIds = new Set(nodesRef.current.map((n) => n.id));
+    if (allIds.size === 0) {
+      toast.info('画布为空，请先创建节点');
+      return;
+    }
     const sorted = topoSortSubset(allIds, edgesRef.current);
     await runSequence(sorted, !forceAll);
   };
@@ -1441,17 +1780,21 @@ function CanvasEditor() {
 
       if (node.type === 'llmFission') {
         if (!node.data.outputText?.trim()) {
-          toast.info('该节点暂无可归档的输出文本');
+          toast.info('该节点暂无可归档的文本');
           return;
         }
-        assetType = node.data.fissionMode === 'live_script' ? 'script' : 'copywriting';
+        assetType =
+          node.data.fissionMode === 'live_script' ||
+          node.data.fissionMode === 'original_script'
+            ? 'script'
+            : 'copywriting';
         content = node.data.outputText;
       } else if (node.type === 'storyboard') {
         if (!node.data.shots?.length) {
           toast.info('该分镜节点暂无分镜内容');
           return;
         }
-        assetType = 'video';
+        assetType = 'script';
         content = node.data.shots
           .map(
             (s) =>
@@ -1480,7 +1823,7 @@ function CanvasEditor() {
             node.data.promptOverride ||
             node.data.outputText ||
             upstream.activeShot?.prompt_en ||
-            '画布工作流生成成片';
+            '画布创作成果';
 
           const trRes = await fetch('/api/upload', {
             method: 'POST',
@@ -1507,15 +1850,15 @@ function CanvasEditor() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           workspace_id: activeWorkspaceId,
-          product_id: upstream.product?.id || null,
+          product_id: node.data.productId || upstream.product?.id || null,
           asset_type: assetType,
           visibility: 'workspace',
-          title: `画布归档 · ${node.data.label}`,
+          title: `${workflowName} · ${node.data.label}`,
           content,
           file_url: fileUrl,
-          tags: ['画布V2.0', workflowName],
+          tags: ['无限画布', workflowName],
           generation_meta: {
-            source_scene: 'canvas_v2',
+            source_scene: 'canvas_v3',
             aspect_ratio: node.data.aspectRatio,
             prompt: content?.slice(0, 300),
           },
@@ -1523,10 +1866,10 @@ function CanvasEditor() {
       });
 
       if (res.ok) {
-        toast.success(`已归档「${node.data.label}」至云端素材库`);
+        toast.success(`已存入云端素材库：${node.data.label}`);
         loadAssets();
       } else {
-        toast.error('归档失败');
+        toast.error('存入素材库失败');
       }
     },
     [activeWorkspaceId, collectUpstreamContext, workflowName, loadAssets]
@@ -1543,7 +1886,7 @@ function CanvasEditor() {
     });
 
     if (candidates.length === 0) {
-      toast.info('当前画布暂无已生成的节点成果可归档，请先运行工作流');
+      toast.info('当前画布暂无已生成的成果可归档');
       return;
     }
 
@@ -1552,34 +1895,204 @@ function CanvasEditor() {
       for (const n of candidates) {
         await archiveSingleNode(n.id);
       }
-      toast.success(`已批量归档 ${candidates.length} 项画布成果至云端素材库`);
+      toast.success(`已归档 ${candidates.length} 项成果至素材库`);
     } finally {
       setArchivingAll(false);
     }
   };
 
   // ============================================================================
-  // Jimeng / Xiaoyunque / LibTV Style Canvas Interactions + Validation
+  // Universal Node Connection + Multi-Asset Auto-Fusion
   // ============================================================================
 
   const isValidConnection = useCallback((connection: Connection | Edge) => {
     if (!connection.source || !connection.target) return false;
     if (connection.source === connection.target) return false;
 
-    const srcNode = nodesRef.current.find((n) => n.id === connection.source);
-    const tgtNode = nodesRef.current.find((n) => n.id === connection.target);
-    if (!srcNode || !tgtNode) return false;
+    const alreadyExists = edgesRef.current.some(
+      (e) => e.source === connection.source && e.target === connection.target
+    );
+    if (alreadyExists) return false;
 
-    // Cannot connect into pure source input nodes
-    if (SOURCE_ONLY_KINDS.has(tgtNode.type || '')) return false;
-    // Video node can only connect into resultDisplay
-    if (srcNode.type === 'videoGen' && tgtNode.type !== 'resultDisplay') return false;
-    // Prevent DAG cycles
     if (wouldCreateCycle(connection.source, connection.target, edgesRef.current)) {
       return false;
     }
     return true;
   }, []);
+
+  const fuseNodeIdsInto = useCallback(
+    (
+      sourceIds: string[],
+      targetKind: 'imageGen' | 'videoGen' | 'llmFission' = 'imageGen'
+    ) => {
+      const srcNodes = sourceIds
+        .map((id) => nodesRef.current.find((n) => n.id === id))
+        .filter((n): n is WorkflowNode => Boolean(n));
+      if (srcNodes.length < 2) return;
+
+      pushHistory();
+      const maxX = Math.max(...srcNodes.map((n) => n.position.x));
+      const avgY =
+        srcNodes.reduce((sum, n) => sum + n.position.y, 0) / srcNodes.length;
+
+      const imgCount = srcNodes.filter(
+        (n) =>
+          Boolean(n.data.assetFileUrl) ||
+          Boolean(n.data.resultUrl) ||
+          (n.data.resultUrls && n.data.resultUrls.length > 0) ||
+          n.type === 'imageGen'
+      ).length;
+
+      const labelMap: Record<typeof targetKind, string> = {
+        imageGen: `融合图片 ${nodesRef.current.filter((n) => n.type === 'imageGen').length + 1}`,
+        videoGen: `${imgCount >= 2 ? '首尾帧视频' : '融合视频'} ${nodesRef.current.filter((n) => n.type === 'videoGen').length + 1}`,
+        llmFission: `综合剧本 ${nodesRef.current.filter((n) => n.type === 'llmFission').length + 1}`,
+      };
+
+      const newId = `node-${targetKind}-${Date.now().toString(36)}`;
+      const binding = getDefaultConfigBinding(targetKind);
+      const refPrompt =
+        targetKind === 'imageGen'
+          ? `将 @图1 与 @图2 融合创作为一张全新高质量视觉作品`
+          : targetKind === 'videoGen'
+            ? imgCount >= 2
+              ? `以 @图1 为首帧、@图2 为尾帧流畅运镜过渡`
+              : `结合上游参考素材生成连贯动态视频`
+            : `综合所引用的多个素材创作一段完整剧本`;
+
+      const newNode: WorkflowNode = {
+        id: newId,
+        type: targetKind,
+        selected: true,
+        position: { x: maxX + 440, y: avgY },
+        data: buildDefaultNodeData(targetKind, labelMap[targetKind], {
+          ...binding,
+          mediaMode:
+            targetKind === 'videoGen'
+              ? imgCount >= 2
+                ? 'first_last_frame'
+                : 'i2v'
+              : targetKind === 'imageGen'
+                ? 'i2i'
+                : undefined,
+          ...(targetKind === 'llmFission'
+            ? { instruction: refPrompt }
+            : { promptOverride: refPrompt }),
+        }),
+      };
+
+      const newEdges: Edge[] = srcNodes.map((sn) => {
+        const best = pickBestHandles(sn, newNode);
+        return {
+          id: `e-${sn.id}-${newId}`,
+          source: sn.id,
+          target: newId,
+          sourceHandle: best.sourceHandle,
+          targetHandle: best.targetHandle,
+        };
+      });
+
+      setNodes((nds) => [
+        ...nds.map((n) => ({ ...n, selected: false })),
+        newNode,
+      ]);
+      setEdges((eds) => [...eds, ...newEdges]);
+      setSelectedNodeId(newId);
+
+      const names = srcNodes.map((n) => `「${n.data.label}」`).join(' + ');
+      toast.success(`已将 ${names} 引用合成新节点「${newNode.data.label}」`);
+      setTimeout(() => fitView({ padding: 0.24, duration: 220 }), 80);
+    },
+    [pushHistory, getDefaultConfigBinding, setNodes, setEdges, fitView]
+  );
+
+  const connectNodes = useCallback(
+    (
+      rawSourceId: string,
+      rawTargetId: string,
+      rawSourceHandle?: string | null,
+      rawTargetHandle?: string | null
+    ) => {
+      const rawSrc = nodesRef.current.find((n) => n.id === rawSourceId);
+      const rawTgt = nodesRef.current.find((n) => n.id === rawTargetId);
+      if (!rawSrc || !rawTgt || rawSrc.id === rawTgt.id) return;
+
+      // Special Case: Connecting two pure source/asset nodes directly fuses both into a new Image Node!
+      if (
+        SOURCE_ONLY_KINDS.has(rawSrc.type || '') &&
+        SOURCE_ONLY_KINDS.has(rawTgt.type || '')
+      ) {
+        fuseNodeIdsInto([rawSrc.id, rawTgt.id], 'imageGen');
+        return;
+      }
+
+      // Normalize direction if user drags from a generative node back onto a pure input node
+      const shouldSwap =
+        !SOURCE_ONLY_KINDS.has(rawSrc.type || '') &&
+        SOURCE_ONLY_KINDS.has(rawTgt.type || '');
+
+      const srcNode = shouldSwap ? rawTgt : rawSrc;
+      const tgtNode = shouldSwap ? rawSrc : rawTgt;
+
+      const exists = edgesRef.current.some(
+        (e) => e.source === srcNode.id && e.target === tgtNode.id
+      );
+      if (exists) {
+        toast.info('这两个节点已经相连了');
+        return;
+      }
+
+      if (wouldCreateCycle(srcNode.id, tgtNode.id, edgesRef.current)) {
+        toast.error('不能形成首尾循环连线');
+        return;
+      }
+
+      pushHistory();
+      const best = pickBestHandles(srcNode, tgtNode);
+      const sourceHandle = shouldSwap
+        ? rawTargetHandle || best.sourceHandle
+        : rawSourceHandle || best.sourceHandle;
+      const targetHandle = shouldSwap
+        ? rawSourceHandle || best.targetHandle
+        : rawTargetHandle || best.targetHandle;
+
+      setEdges((eds) =>
+        addEdge(
+          {
+            id: `e-${srcNode.id}-${tgtNode.id}-${Date.now().toString(36)}`,
+            source: srcNode.id,
+            target: tgtNode.id,
+            sourceHandle,
+            targetHandle,
+          },
+          eds
+        )
+      );
+
+      if (tgtNode.type === 'imageGen' || tgtNode.type === 'videoGen') {
+        const currentInCount =
+          edgesRef.current.filter((e) => e.target === tgtNode.id).length + 1;
+        if (tgtNode.type === 'imageGen' && tgtNode.data.mediaMode === 't2i') {
+          updateNodeData(tgtNode.id, { mediaMode: 'i2i' });
+        } else if (tgtNode.type === 'videoGen' && currentInCount >= 2) {
+          updateNodeData(tgtNode.id, { mediaMode: 'first_last_frame' });
+        }
+      }
+
+      toast.success(`已连接「${srcNode.data.label}」→「${tgtNode.data.label}」`);
+    },
+    [fuseNodeIdsInto, pushHistory, setEdges, updateNodeData]
+  );
+
+  const disconnectNodes = useCallback(
+    (sourceId: string, targetId: string) => {
+      pushHistory();
+      setEdges((eds) =>
+        eds.filter((e) => !(e.source === sourceId && e.target === targetId))
+      );
+    },
+    [pushHistory, setEdges]
+  );
 
   const addNodeAtPosition = useCallback(
     (
@@ -1593,40 +2106,18 @@ function CanvasEditor() {
         .toString(36)
         .slice(2, 5)}`;
 
-      // Auto-bind default dedicated Image / Video / Text API on newly created nodes
-      const autoExtra: Partial<CanvasNodeData> = { ...extra };
-      if (kind === 'imageGen' && !autoExtra.configId) {
-        const defImg =
-          apiConfigs.find(
-            (c) => c.is_active && c.api_type === 'image' && c.is_default && c.image_models.length > 0
-          ) ||
-          apiConfigs.find(
-            (c) => c.is_active && c.api_type === 'image' && c.image_models.length > 0
-          );
-        if (defImg) {
-          autoExtra.configId = defImg.id;
-          autoExtra.model = defImg.image_models[0];
-        }
-      } else if (kind === 'videoGen' && !autoExtra.configId) {
-        const defVid =
-          apiConfigs.find(
-            (c) => c.is_active && c.api_type === 'video' && c.is_default && c.video_models.length > 0
-          ) ||
-          apiConfigs.find(
-            (c) => c.is_active && c.api_type === 'video' && c.video_models.length > 0
-          );
-        if (defVid) {
-          autoExtra.configId = defVid.id;
-          autoExtra.model = defVid.video_models[0];
-        }
-      }
+      const autoBinding = getDefaultConfigBinding(kind);
+      const seqLabel = extra?.label || getNextSeqLabel(kind);
 
       const newNode: WorkflowNode = {
         id,
         type: kind,
         position,
         selected: true,
-        data: buildDefaultNodeData(kind, autoExtra),
+        data: buildDefaultNodeData(kind, seqLabel, {
+          ...autoBinding,
+          ...extra,
+        }),
       };
       setNodes((nds) => [
         ...nds.map((n) => ({ ...n, selected: false })),
@@ -1635,19 +2126,225 @@ function CanvasEditor() {
       setSelectedNodeId(id);
 
       if (connectFromNodeId) {
+        const srcNode = nodesRef.current.find((n) => n.id === connectFromNodeId);
+        const best = srcNode
+          ? pickBestHandles(srcNode, newNode)
+          : { sourceHandle: 'right', targetHandle: 'left' };
         setEdges((eds) =>
           addEdge(
             {
               id: `e-${connectFromNodeId}-${id}`,
               source: connectFromNodeId,
               target: id,
+              sourceHandle: best.sourceHandle,
+              targetHandle: best.targetHandle,
             },
             eds
           )
         );
       }
+      return id;
     },
-    [setNodes, setEdges, pushHistory, apiConfigs]
+    [setNodes, setEdges, pushHistory, getDefaultConfigBinding, getNextSeqLabel]
+  );
+
+  const uploadImagesToCanvas = useCallback(
+    async (files: File[], baseFlowPos?: { x: number; y: number }) => {
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) {
+        toast.info('请选择或拖入 PNG / JPG / WEBP 图片文件');
+        return;
+      }
+
+      const rect = canvasContainerRef.current?.getBoundingClientRect();
+      const startPos =
+        baseFlowPos ||
+        screenToFlowPosition({
+          x: (rect?.left || 0) + (rect?.width || 1100) * 0.3,
+          y: (rect?.top || 0) + (rect?.height || 720) * 0.28,
+        });
+
+      const createdIds: string[] = [];
+      for (let i = 0; i < imageFiles.length; i++) {
+        const file = imageFiles[i];
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('workspaceId', activeWorkspaceId);
+        fd.append('folder', 'canvas-assets');
+        try {
+          const res = await fetch('/api/upload', { method: 'POST', body: fd });
+          const d = await res.json();
+          if (res.ok && d.url) {
+            const title =
+              file.name.replace(/\.[^.]+$/, '').slice(0, 14) || `图片素材 ${i + 1}`;
+            const nid = addNodeAtPosition(
+              'assetInput',
+              { x: startPos.x + (i % 2) * 350, y: startPos.y + Math.floor(i / 2) * 260 },
+              {
+                label: title,
+                assetTitle: title,
+                assetType: 'image',
+                assetFileUrl: d.url,
+                status: 'done',
+              }
+            );
+            createdIds.push(nid);
+          }
+        } catch {
+          // continue uploading remaining files
+        }
+      }
+
+      if (createdIds.length >= 2) {
+        toast.success(
+          `已导入 ${createdIds.length} 张素材！拖住蓝色圆点互相连线或框选即可一键融合`
+        );
+      } else if (createdIds.length === 1) {
+        toast.success('已添加图片素材节点到画布');
+      }
+    },
+    [activeWorkspaceId, screenToFlowPosition, addNodeAtPosition]
+  );
+
+  const handleLaunchpadAction = useCallback(
+    (action: LaunchpadActionType) => {
+      const rect = canvasContainerRef.current?.getBoundingClientRect();
+      const centerPos = screenToFlowPosition({
+        x: (rect?.left || 0) + (rect?.width || 1100) * 0.42,
+        y: (rect?.top || 0) + (rect?.height || 720) * 0.24,
+      });
+
+      if (action === 'script') {
+        addNodeAtPosition('llmFission', centerPos, {
+          fissionMode: 'original_script',
+        });
+      } else if (action === 'image') {
+        addNodeAtPosition('imageGen', centerPos, {
+          aspectRatio: '16:9',
+        });
+      } else if (action === 'video') {
+        addNodeAtPosition('videoGen', centerPos, {
+          aspectRatio: '16:9',
+          mediaMode: 't2v',
+        });
+      } else if (action === 'storyboard_flow') {
+        const tpl = CANVAS_TEMPLATES[0].build(products[0]?.id || '');
+        const txtBind = getDefaultConfigBinding('llmFission');
+        const imgBind = getDefaultConfigBinding('imageGen');
+        const vidBind = getDefaultConfigBinding('videoGen');
+
+        const enrichedNodes = (tpl.nodes as WorkflowNode[]).map((n, idx) => ({
+          ...n,
+          selected: idx === 0,
+          data: {
+            ...n.data,
+            ...(n.type === 'llmFission' || n.type === 'storyboard' ? txtBind : {}),
+            ...(n.type === 'imageGen' ? imgBind : {}),
+            ...(n.type === 'videoGen' ? vidBind : {}),
+          },
+        }));
+        setNodes(enrichedNodes);
+        setEdges(tpl.edges as Edge[]);
+        setWorkflowName('漫剧分镜全流程');
+        setSelectedNodeId(enrichedNodes[0]?.id || null);
+        setSaveState('dirty');
+        setTimeout(() => fitView({ padding: 0.24, duration: 220 }), 80);
+      }
+    },
+    [
+      screenToFlowPosition,
+      addNodeAtPosition,
+      products,
+      getDefaultConfigBinding,
+      setNodes,
+      setEdges,
+      fitView,
+    ]
+  );
+
+  const handleDirectorSubmit = useCallback(
+    async (brief: string) => {
+      const txtBind = getDefaultConfigBinding('llmFission');
+      const imgBind = getDefaultConfigBinding('imageGen');
+      const vidBind = getDefaultConfigBinding('videoGen');
+
+      const ts = Date.now().toString(36);
+      const idScript = `node-llm-${ts}`;
+      const idSb = `node-sb-${ts}`;
+      const idImg = `node-img-${ts}`;
+      const idVid = `node-vid-${ts}`;
+
+      const isPortrait = /竖屏|9:16|抖音|口播|带货/.test(brief);
+      const ratio = isPortrait ? '9:16' : '16:9';
+
+      const builtNodes: WorkflowNode[] = [
+        {
+          id: idScript,
+          type: 'llmFission',
+          selected: true,
+          position: { x: 60, y: 150 },
+          data: buildDefaultNodeData('llmFission', '剧本节点 1', {
+            ...txtBind,
+            fissionMode: 'original_script',
+            instruction: brief,
+          }),
+        },
+        {
+          id: idSb,
+          type: 'storyboard',
+          selected: false,
+          position: { x: 490, y: 150 },
+          data: buildDefaultNodeData('storyboard', '分镜节点 1', {
+            ...txtBind,
+            shotCount: 3,
+            aspectRatio: ratio,
+            instruction: brief,
+          }),
+        },
+        {
+          id: idImg,
+          type: 'imageGen',
+          selected: false,
+          position: { x: 930, y: 140 },
+          data: buildDefaultNodeData('imageGen', '图片节点 1', {
+            ...imgBind,
+            aspectRatio: ratio,
+          }),
+        },
+        {
+          id: idVid,
+          type: 'videoGen',
+          selected: false,
+          position: { x: 1380, y: 140 },
+          data: buildDefaultNodeData('videoGen', '视频节点 1', {
+            ...vidBind,
+            aspectRatio: ratio,
+            mediaMode: 'i2v',
+          }),
+        },
+      ];
+
+      const builtEdges: Edge[] = [
+        { id: `e-${idScript}-${idSb}`, source: idScript, target: idSb },
+        { id: `e-${idSb}-${idImg}`, source: idSb, target: idImg },
+        { id: `e-${idSb}-${idVid}`, source: idSb, target: idVid },
+        { id: `e-${idImg}-${idVid}`, source: idImg, target: idVid },
+      ];
+
+      nodesRef.current = builtNodes;
+      edgesRef.current = builtEdges;
+      setNodes(builtNodes);
+      setEdges(builtEdges);
+      setWorkflowName(brief.slice(0, 16) || 'AI 导演创作流');
+      setSelectedNodeId(idScript);
+      setSaveState('dirty');
+
+      toast.success('AI 导演已自动编排工作流，正在开始推演生成...');
+      setTimeout(() => fitView({ padding: 0.24, duration: 240 }), 80);
+
+      await runSequence([idScript, idSb, idImg, idVid], false);
+    },
+    [getDefaultConfigBinding, setNodes, setEdges, fitView, runSequence]
   );
 
   const openQuickAddAtPointer = useCallback(
@@ -1731,27 +2428,44 @@ function CanvasEditor() {
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      if (!isValidConnection(connection)) {
-        toast.error('该连线不符合数据流向规则或会产生循环依赖');
-        return;
-      }
-      pushHistory();
-      setEdges((eds) => addEdge(connection, eds));
+      if (!connection.source || !connection.target) return;
+      connectNodes(
+        connection.source,
+        connection.target,
+        connection.sourceHandle,
+        connection.targetHandle
+      );
     },
-    [setEdges, isValidConnection, pushHistory]
+    [connectNodes]
   );
 
+  // Drop-on-Node Auto-Snap! Drag wire anywhere onto target card to snap & connect automatically.
   const onConnectEnd: OnConnectEnd = useCallback(
     (event, connectionState) => {
-      if (
-        !connectionState.isValid &&
-        connectionState.fromNode &&
-        connectionState.fromHandle?.type === 'source'
-      ) {
+      if (!connectionState.isValid && connectionState.fromNode) {
         const touch =
           'changedTouches' in event ? event.changedTouches[0] : null;
         const clientX = touch ? touch.clientX : (event as MouseEvent).clientX;
         const clientY = touch ? touch.clientY : (event as MouseEvent).clientY;
+        const flowPt = screenToFlowPosition({ x: clientX, y: clientY });
+
+        const hitTarget = nodesRef.current.find((n) => {
+          if (n.id === connectionState.fromNode?.id) return false;
+          const w = n.measured?.width || 350;
+          const h = n.measured?.height || 240;
+          return (
+            flowPt.x >= n.position.x - 36 &&
+            flowPt.x <= n.position.x + w + 36 &&
+            flowPt.y >= n.position.y - 36 &&
+            flowPt.y <= n.position.y + h + 36
+          );
+        });
+
+        if (hitTarget) {
+          connectNodes(connectionState.fromNode.id, hitTarget.id);
+          return;
+        }
+
         const fromNode = nodesRef.current.find(
           (n) => n.id === connectionState.fromNode?.id
         );
@@ -1762,7 +2476,7 @@ function CanvasEditor() {
         });
       }
     },
-    [openQuickAddAtPointer]
+    [screenToFlowPosition, connectNodes, openQuickAddAtPointer]
   );
 
   const handleQuickAddSelect = useCallback(
@@ -1780,12 +2494,22 @@ function CanvasEditor() {
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
+    event.dataTransfer.dropEffect = event.dataTransfer.files?.length ? 'copy' : 'move';
   }, []);
 
   const onDrop = useCallback(
-    (event: React.DragEvent) => {
+    async (event: React.DragEvent) => {
       event.preventDefault();
+      const position = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
+        await uploadImagesToCanvas(Array.from(event.dataTransfer.files), position);
+        return;
+      }
+
       const rawPayload = event.dataTransfer.getData('application/reactflow-node');
       if (!rawPayload) return;
       try {
@@ -1793,16 +2517,12 @@ function CanvasEditor() {
           kind: CanvasNodeKind;
           extra?: Partial<CanvasNodeData>;
         };
-        const position = screenToFlowPosition({
-          x: event.clientX,
-          y: event.clientY,
-        });
         addNodeAtPosition(parsed.kind, position, parsed.extra);
       } catch {
         // Ignore invalid drop payload
       }
     },
-    [screenToFlowPosition, addNodeAtPosition]
+    [screenToFlowPosition, uploadImagesToCanvas, addNodeAtPosition]
   );
 
   const handleMoveEnd = useCallback((_evt: unknown, vp: Viewport) => {
@@ -1811,6 +2531,7 @@ function CanvasEditor() {
 
   const contextValue = useMemo(
     () => ({
+      workspaceId: activeWorkspaceId || '',
       products,
       assets,
       apiConfigs,
@@ -1822,8 +2543,12 @@ function CanvasEditor() {
       duplicateNode,
       openQuickAddFromNode,
       archiveSingleNode,
+      fanOutStoryboardShots,
+      connectNodes,
+      disconnectNodes,
     }),
     [
+      activeWorkspaceId,
       products,
       assets,
       apiConfigs,
@@ -1835,6 +2560,9 @@ function CanvasEditor() {
       duplicateNode,
       openQuickAddFromNode,
       archiveSingleNode,
+      fanOutStoryboardShots,
+      connectNodes,
+      disconnectNodes,
     ]
   );
 
@@ -1846,16 +2574,31 @@ function CanvasEditor() {
     ? nodes.find((n) => n.id === nodeCtxMenu.nodeId)
     : null;
 
-  const selectedNode = useMemo(
-    () => (selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) || null : null),
-    [nodes, selectedNodeId]
+  const selectedNodes = useMemo(
+    () => nodes.filter((n) => Boolean(n.selected)),
+    [nodes]
   );
+
+  const selectedNode = useMemo(() => {
+    if (selectedNodes.length === 1) return selectedNodes[0];
+    return selectedNodeId
+      ? nodes.find((n) => n.id === selectedNodeId) || null
+      : null;
+  }, [nodes, selectedNodes, selectedNodeId]);
+
+  const selectedUpstreamInfo = useMemo(() => {
+    if (!selectedNode) return { refs: [] as CanvasReferenceItem[] };
+    const up = collectUpstreamContext(selectedNode.id);
+    return {
+      refs: up.allUpstreamRefs,
+    };
+  }, [selectedNode, collectUpstreamContext, nodes, edges]);
 
   return (
     <CanvasActionsProvider value={contextValue}>
       <div
         ref={canvasContainerRef}
-        className="relative h-full w-full overflow-hidden bg-slate-50/70"
+        className="relative h-full w-full overflow-hidden bg-[#111114] text-zinc-100"
       >
         <input
           ref={importInputRef}
@@ -1864,21 +2607,33 @@ function CanvasEditor() {
           className="hidden"
           onChange={handleImportJson}
         />
+        <input
+          ref={multiUploadInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            const files = Array.from(e.target.files || []);
+            if (files.length > 0) {
+              uploadImagesToCanvas(files);
+            }
+            e.target.value = '';
+          }}
+        />
 
-        {/* 顶部毛玻璃悬浮控制栏 */}
+        {/* 深色磨砂悬浮顶栏 */}
         <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border bg-card/90 backdrop-blur-md px-2.5 py-1.5 shadow-md">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-white/10 bg-[#19191f]/90 px-3 py-1.5 shadow-xl backdrop-blur-xl">
             <div className="flex items-center gap-1.5 pr-1">
-              <Workflow className="h-4 w-4 text-indigo-600" />
-              <Badge variant="secondary" className="text-[10px]">
-                画布 Studio
-              </Badge>
+              <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+              <span className="text-xs font-semibold text-zinc-200">无限画布</span>
             </div>
 
             {workflows.length > 0 && (
               <Select value={activeWorkflowId} onValueChange={handleSelectWorkflow}>
-                <SelectTrigger className="h-7 w-[150px] text-xs bg-background/80">
-                  <SelectValue placeholder="切换工作流" />
+                <SelectTrigger className="h-7 w-[140px] rounded-full border-white/10 bg-white/[0.05] text-xs text-zinc-200">
+                  <SelectValue placeholder="切换画布" />
                 </SelectTrigger>
                 <SelectContent>
                   {workflows.map((wf) => (
@@ -1890,253 +2645,260 @@ function CanvasEditor() {
               </Select>
             )}
 
-            <Input
+            <input
               value={workflowName}
               onChange={(e) => {
                 setWorkflowName(e.target.value);
                 setSaveState('dirty');
               }}
-              className="h-7 w-[155px] text-xs bg-background/80"
-              placeholder="工作流名称"
+              className="h-7 w-[140px] rounded-full border border-transparent bg-white/[0.04] px-2.5 text-xs text-zinc-100 outline-none focus:border-white/20"
+              placeholder="画布名称"
             />
 
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs"
+            <button
+              type="button"
               onClick={() => setNewWfOpen(true)}
+              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-zinc-300 hover:bg-white/10 hover:text-white transition-colors"
             >
               <Plus className="h-3.5 w-3.5" />
-              新建
-            </Button>
+              新建空白
+            </button>
 
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs"
+            <button
+              type="button"
               onClick={() => setTemplateOpen(true)}
+              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-zinc-300 hover:bg-white/10 hover:text-white transition-colors"
             >
               <LayoutTemplate className="h-3.5 w-3.5" />
               模板
-            </Button>
+            </button>
 
-            {/* Undo / Redo */}
-            <div className="mx-0.5 h-4 w-px bg-border" />
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-7 w-7"
+            {nodes.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearCanvas}
+                title="清空当前画布回到引导页"
+                className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-zinc-400 hover:bg-white/10 hover:text-zinc-100 transition-colors"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                清空
+              </button>
+            )}
+
+            <div className="mx-0.5 h-3.5 w-px bg-white/10" />
+            <button
+              type="button"
               disabled={past.length === 0}
               onClick={handleUndo}
               title="撤销 (Ctrl+Z)"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 hover:bg-white/10 disabled:opacity-30"
             >
               <Undo2 className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-7 w-7"
+            </button>
+            <button
+              type="button"
               disabled={future.length === 0}
               onClick={handleRedo}
               title="重做 (Ctrl+Shift+Z)"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 hover:bg-white/10 disabled:opacity-30"
             >
               <Redo2 className="h-3.5 w-3.5" />
-            </Button>
+            </button>
           </div>
 
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border bg-card/90 backdrop-blur-md px-2.5 py-1.5 shadow-md">
-            {/* Auto-save indicator */}
-            <span className="hidden xl:inline-flex items-center gap-1 px-1.5 text-[11px] text-muted-foreground">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-white/10 bg-[#19191f]/90 px-3 py-1.5 shadow-xl backdrop-blur-xl">
+            <span className="hidden xl:inline-flex items-center gap-1 px-1.5 text-[11px] text-zinc-400">
               {saveState === 'saving' ? (
                 <>
-                  <Loader2 className="h-3 w-3 animate-spin text-indigo-600" />
-                  自动保存中...
+                  <Loader2 className="h-3 w-3 animate-spin text-sky-400" />
+                  保存中...
                 </>
               ) : saveState === 'dirty' ? (
-                <span className="text-amber-600">未保存修改</span>
+                <span className="text-amber-400">未保存</span>
               ) : (
                 <>
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  已保存
+                  <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                  已同步
                 </>
               )}
             </span>
 
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-7 w-7"
+            <button
+              type="button"
               onClick={handleExportJson}
               title="导出 JSON"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 hover:bg-white/10"
             >
               <Download className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-7 w-7"
+            </button>
+            <button
+              type="button"
               onClick={() => importInputRef.current?.click()}
               title="导入 JSON"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 hover:bg-white/10"
             >
               <Upload className="h-3.5 w-3.5" />
-            </Button>
+            </button>
 
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              onClick={handleAutoLayout}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              排版
-            </Button>
+            {nodes.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAutoLayout}
+                className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-zinc-300 hover:bg-white/10"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                排版
+              </button>
+            )}
 
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-xs"
+            <button
+              type="button"
               onClick={() => handleSaveWorkflow(false)}
               disabled={saving}
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-white/12 bg-white/[0.06] px-2.5 text-xs text-zinc-200 hover:bg-white/12 disabled:opacity-40"
             >
               <Save className="h-3.5 w-3.5" />
               保存
-            </Button>
+            </button>
 
             {activeWorkflowId && (
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 text-destructive hover:text-destructive"
+              <button
+                type="button"
                 onClick={handleDeleteCurrentWorkflow}
-                title="删除当前工作流"
+                title="删除此画布"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-rose-500/20 hover:text-rose-400"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-              </Button>
+              </button>
             )}
 
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              onClick={handleBatchArchiveAll}
-              disabled={archivingAll || isRunningAll}
-            >
-              <Archive className="h-3.5 w-3.5" />
-              归档
-            </Button>
+            {nodes.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleBatchArchiveAll}
+                  disabled={archivingAll || isRunningAll}
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 text-xs text-zinc-300 hover:bg-white/10 disabled:opacity-40"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  归档
+                </button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              onClick={() => handleRunAll(true)}
-              disabled={isRunningAll}
-              title="忽略缓存，强制重跑所有节点"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              重跑
-            </Button>
+                <button
+                  type="button"
+                  onClick={() => handleRunAll(true)}
+                  disabled={isRunningAll}
+                  title="强制重跑全部节点"
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 hover:bg-white/10 disabled:opacity-40"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
 
-            <Button
-              size="sm"
-              className="h-7 px-3 text-xs bg-indigo-600 hover:bg-indigo-700"
-              onClick={() => handleRunAll(false)}
-              disabled={isRunningAll}
-              title="智能复用未改动节点，按拓扑顺序执行"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {isRunningAll ? '执行中...' : '运行工作流'}
-            </Button>
+                <button
+                  type="button"
+                  onClick={() => handleRunAll(false)}
+                  disabled={isRunningAll}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-black shadow hover:bg-zinc-200 disabled:opacity-40 transition-colors"
+                >
+                  <Play className="h-3 w-3 fill-current" />
+                  {isRunningAll ? '运行中...' : '全链路运行'}
+                </button>
+              </>
+            )}
 
-            <Button
-              size="icon"
-              variant={inspectorOpen && selectedNode ? 'default' : 'ghost'}
-              className="h-7 w-7"
-              onClick={() => setInspectorOpen((v) => !v)}
-              title="切换右侧属性检查器"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-            </Button>
+            {selectedNode && (
+              <button
+                type="button"
+                onClick={() => setInspectorOpen((v) => !v)}
+                title="切换右侧高级参数面板"
+                className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+                  inspectorOpen
+                    ? 'bg-white text-black'
+                    : 'text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* 左侧极简悬浮 Dock 胶囊条 */}
-        <div className="absolute left-3 top-20 z-20 flex flex-col gap-1.5 rounded-2xl border bg-card/90 backdrop-blur-md p-1.5 shadow-lg">
-          <Button
-            size="icon"
-            variant={quickAdd.open && !quickAdd.connectFromNodeId ? 'default' : 'ghost'}
-            className="h-9 w-9 rounded-xl"
-            title="快捷添加节点（也可双击空白处或按 / 键）"
+        {/* 左侧极简深色悬浮胶囊条 */}
+        <div className="absolute left-3 top-1/2 z-20 -translate-y-1/2 flex flex-col gap-1.5 rounded-full border border-white/10 bg-[#19191f]/90 p-1.5 shadow-2xl backdrop-blur-xl">
+          <button
+            type="button"
+            title="创建节点（也可双击画布或按 /）"
             onClick={() => {
               const rect = canvasContainerRef.current?.getBoundingClientRect();
               const cx = (rect?.left || 0) + (rect?.width || 900) / 2;
               const cy = (rect?.top || 0) + (rect?.height || 640) / 2;
               openQuickAddAtPointer(cx, cy, null);
             }}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white hover:text-black transition-all"
           >
             <Plus className="h-4 w-4" />
-          </Button>
+          </button>
 
-          <Button
-            size="icon"
-            variant={drawerOpen ? 'default' : 'ghost'}
-            className="h-9 w-9 rounded-xl"
-            title="展开产品库 & 云端素材库抽屉"
+          <button
+            type="button"
+            title="批量上传本地图片素材到画布（支持多选图片后相连融合）"
+            onClick={() => multiUploadInputRef.current?.click()}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-sky-400 hover:bg-sky-500/20 hover:text-sky-300 transition-colors"
+          >
+            <ImagePlus className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            title="资产库与产品库抽屉"
             onClick={() => setDrawerOpen((v) => !v)}
+            className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+              drawerOpen
+                ? 'bg-white text-black'
+                : 'text-zinc-400 hover:bg-white/10 hover:text-white'
+            }`}
           >
             <Layers className="h-4 w-4" />
-          </Button>
+          </button>
 
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-9 w-9 rounded-xl"
+          <button
+            type="button"
             title="工作流模板市场"
             onClick={() => setTemplateOpen(true)}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white transition-colors"
           >
             <LayoutTemplate className="h-4 w-4" />
-          </Button>
+          </button>
 
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-9 w-9 rounded-xl"
-            title="自动整理节点排版"
-            onClick={handleAutoLayout}
-          >
-            <LayoutGrid className="h-4 w-4" />
-          </Button>
-
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-9 w-9 rounded-xl"
-            title="居中适应所有节点 (快捷键 0)"
-            onClick={() => fitView({ padding: 0.18, duration: 200 })}
+          <button
+            type="button"
+            title="居中适应视图 (快捷键 0)"
+            onClick={() => fitView({ padding: 0.22, duration: 200 })}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white transition-colors"
           >
             <Maximize2 className="h-4 w-4" />
-          </Button>
+          </button>
         </div>
 
-        {/* 可收起的悬浮产品与素材库抽屉 */}
+        {/* 深色资产与节点抽屉 */}
         {drawerOpen && (
-          <aside className="absolute left-16 top-20 bottom-12 z-20 w-64 rounded-2xl border bg-card/95 backdrop-blur-md flex flex-col overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between border-b px-3 py-2">
+          <aside className="absolute left-16 top-20 bottom-14 z-20 flex w-64 flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#19191f]/95 text-zinc-100 shadow-2xl backdrop-blur-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
               <span className="text-xs font-semibold">节点与资产库</span>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="rounded p-1 text-muted-foreground hover:bg-muted"
+                className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <Tabs defaultValue="nodes" className="flex flex-1 flex-col min-h-0">
+            <Tabs defaultValue="nodes" className="flex min-h-0 flex-1 flex-col">
               <div className="px-2.5 pt-2">
-                <TabsList className="grid w-full grid-cols-2 h-8">
+                <TabsList className="grid h-8 w-full grid-cols-2 bg-white/[0.06]">
                   <TabsTrigger value="nodes" className="text-xs">
-                    全部节点
+                    创作节点
                   </TabsTrigger>
                   <TabsTrigger value="library" className="text-xs">
                     产品 & 素材
@@ -2146,7 +2908,7 @@ function CanvasEditor() {
 
               <TabsContent
                 value="nodes"
-                className="flex-1 overflow-y-auto p-2.5 space-y-2 m-0"
+                className="m-0 flex-1 space-y-2 overflow-y-auto p-2.5"
               >
                 {CANVAS_NODE_PALETTE.map((item) => {
                   const Icon = item.icon;
@@ -2165,22 +2927,24 @@ function CanvasEditor() {
                         addNodeAtPosition(
                           item.type,
                           screenToFlowPosition({
-                            x: (containerRect?.left || 0) + containerW * 0.48,
-                            y: (containerRect?.top || 0) + containerH * 0.45,
+                            x: (containerRect?.left || 0) + containerW * 0.45,
+                            y: (containerRect?.top || 0) + containerH * 0.35,
                           })
                         )
                       }
-                      className="cursor-grab rounded-lg border bg-background p-2.5 hover:border-primary/60 transition-all"
+                      className="cursor-grab rounded-2xl border border-white/8 bg-white/[0.03] p-2.5 hover:border-white/25 hover:bg-white/[0.06] transition-all"
                     >
                       <div className="flex items-center gap-2">
                         <span
-                          className={`flex h-6 w-6 items-center justify-center rounded ${item.accent}`}
+                          className={`flex h-7 w-7 items-center justify-center rounded-xl ${item.accent}`}
                         >
                           <Icon className="h-3.5 w-3.5" />
                         </span>
-                        <span className="text-xs font-semibold">{item.title}</span>
+                        <span className="text-xs font-semibold text-zinc-100">
+                          {item.title}
+                        </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
                         {item.desc}
                       </p>
                     </div>
@@ -2190,11 +2954,11 @@ function CanvasEditor() {
 
               <TabsContent
                 value="library"
-                className="flex-1 overflow-y-auto p-2.5 space-y-3 m-0"
+                className="m-0 flex-1 space-y-3 overflow-y-auto p-2.5"
               >
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                    <Package className="h-3 w-3" /> 产品档案 ({products.length})
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-zinc-400">
+                    <Package className="h-3 w-3" /> 产品库 ({products.length})
                   </div>
                   {products.map((p) => (
                     <div
@@ -2206,7 +2970,7 @@ function CanvasEditor() {
                           JSON.stringify({
                             kind: 'productInput',
                             extra: {
-                              label: `产品：${p.name.slice(0, 14)}`,
+                              label: `产品 · ${p.name.slice(0, 12)}`,
                               productId: p.id,
                               status: 'done',
                             },
@@ -2218,28 +2982,30 @@ function CanvasEditor() {
                         addNodeAtPosition(
                           'productInput',
                           screenToFlowPosition({
-                            x: (containerRect?.left || 0) + containerW * 0.42,
-                            y: (containerRect?.top || 0) + containerH * 0.45,
+                            x: (containerRect?.left || 0) + containerW * 0.4,
+                            y: (containerRect?.top || 0) + containerH * 0.4,
                           }),
                           {
-                            label: `产品：${p.name.slice(0, 14)}`,
+                            label: `产品 · ${p.name.slice(0, 12)}`,
                             productId: p.id,
                             status: 'done',
                           }
                         )
                       }
-                      className="cursor-grab rounded-lg border bg-indigo-50/40 p-2 text-xs hover:border-primary transition-colors"
+                      className="cursor-grab rounded-xl border border-white/8 bg-white/[0.03] p-2 text-xs hover:border-white/25"
                     >
-                      <div className="font-medium truncate">{p.name}</div>
-                      <div className="text-[10px] text-muted-foreground line-clamp-1 mt-0.5">
+                      <div className="truncate font-medium text-zinc-100">
+                        {p.name}
+                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-[10px] text-zinc-500">
                         {p.selling_points}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="space-y-1.5 pt-2 border-t">
-                  <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                <div className="space-y-1.5 border-t border-white/10 pt-2">
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-zinc-400">
                     <Layers className="h-3 w-3" /> 云端素材 ({assets.length})
                   </div>
                   {assets.slice(0, 15).map((a) => (
@@ -2252,7 +3018,7 @@ function CanvasEditor() {
                           JSON.stringify({
                             kind: 'assetInput',
                             extra: {
-                              label: `素材：${a.title.slice(0, 14)}`,
+                              label: `素材 · ${a.title.slice(0, 12)}`,
                               assetId: a.id,
                               assetTitle: a.title,
                               assetType: a.asset_type,
@@ -2268,11 +3034,11 @@ function CanvasEditor() {
                         addNodeAtPosition(
                           'assetInput',
                           screenToFlowPosition({
-                            x: (containerRect?.left || 0) + containerW * 0.45,
-                            y: (containerRect?.top || 0) + containerH * 0.5,
+                            x: (containerRect?.left || 0) + containerW * 0.42,
+                            y: (containerRect?.top || 0) + containerH * 0.45,
                           }),
                           {
-                            label: `素材：${a.title.slice(0, 14)}`,
+                            label: `素材 · ${a.title.slice(0, 12)}`,
                             assetId: a.id,
                             assetTitle: a.title,
                             assetType: a.asset_type,
@@ -2282,15 +3048,17 @@ function CanvasEditor() {
                           }
                         )
                       }
-                      className="cursor-grab rounded-lg border bg-emerald-50/40 p-2 text-xs hover:border-primary transition-colors"
+                      className="cursor-grab rounded-xl border border-white/8 bg-white/[0.03] p-2 text-xs hover:border-white/25"
                     >
                       <div className="flex items-center gap-1.5">
                         {a.asset_type === 'image' || a.asset_type === 'video' ? (
-                          <FileImage className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                          <FileImage className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                         ) : (
-                          <FileText className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                         )}
-                        <span className="font-medium truncate">{a.title}</span>
+                        <span className="truncate font-medium text-zinc-200">
+                          {a.title}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -2300,7 +3068,7 @@ function CanvasEditor() {
           </aside>
         )}
 
-        {/* 右侧可收起属性检查面板 */}
+        {/* 按需展开的右侧高级属性面板 */}
         {inspectorOpen && selectedNode && (
           <NodeInspector
             node={selectedNode}
@@ -2316,12 +3084,25 @@ function CanvasEditor() {
           />
         )}
 
-        {/* 无限沉浸式二维白板 */}
+        {/* 空画布引导页 & AI 导演输入栏 */}
+        {nodes.length === 0 && (
+          <EmptyCanvasLaunchpad
+            onQuickAction={handleLaunchpadAction}
+            onDirectorSubmit={handleDirectorSubmit}
+          />
+        )}
+
+        {/* 深色点阵无限画布（宽松模式 + 超大磁吸半径 + 拖到卡片自动吸附连线） */}
         <ReactFlow
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
+          className="dark !bg-[#111114]"
           defaultEdgeOptions={DEFAULT_EDGE_OPTIONS}
+          connectionMode={ConnectionMode.Loose}
+          connectionRadius={60}
+          connectionLineStyle={{ stroke: '#38bdf8', strokeWidth: 2.5 }}
+          edgesReconnectable
           isValidConnection={isValidConnection}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -2333,6 +3114,11 @@ function CanvasEditor() {
           }}
           onEdgesDelete={() => {
             if (hydratedRef.current) setSaveState('dirty');
+          }}
+          onEdgeDoubleClick={(_e, edge) => {
+            pushHistory();
+            setEdges((eds) => eds.filter((item) => item.id !== edge.id));
+            toast.info('已断开连线');
           }}
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
@@ -2346,56 +3132,124 @@ function CanvasEditor() {
           onDragOver={onDragOver}
           onDrop={onDrop}
           zoomOnDoubleClick={false}
-          fitView
-          fitViewOptions={{ padding: 0.18 }}
           deleteKeyCode={['Backspace', 'Delete']}
         >
           <Background
             variant={BackgroundVariant.Dots}
-            gap={20}
-            size={1.25}
-            color="#cbd5e1"
+            gap={22}
+            size={1.35}
+            color="#2b2b34"
           />
-          <Controls position="bottom-right" className="!mb-10" />
-          <MiniMap
+          <Controls
             position="bottom-right"
-            nodeStrokeWidth={3}
-            zoomable
-            pannable
-            className="!bg-card/90 !backdrop-blur !border !rounded-xl !mr-12 !mb-10"
+            className="!mb-3 !mr-3 !overflow-hidden !rounded-2xl !border !border-white/10 !bg-[#19191f]/90 !shadow-xl"
           />
+          {nodes.length > 1 && (
+            <MiniMap
+              position="bottom-right"
+              nodeColor="#3f3f46"
+              maskColor="rgba(10, 10, 14, 0.75)"
+              zoomable
+              pannable
+              className="!mb-3 !mr-14 !rounded-2xl !border !border-white/10 !bg-[#19191f]/90"
+            />
+          )}
         </ReactFlow>
 
-        {/* 底部状态栏 */}
-        <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 z-10 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border bg-card/90 backdrop-blur-md px-3.5 py-1 shadow-xs tabular-nums">
-            <span className="font-semibold text-foreground">{zoomPercent}%</span>
-            <span>·</span>
-            <span>{nodes.length} 节点</span>
-            <span>·</span>
-            <span>{edges.length} 连线</span>
+        {/* 多选 2+ 个节点时弹出「多素材融合操作条」，单选时显示「底部悬浮创作台」 */}
+        {selectedNodes.length >= 2 ? (
+          <div className="pointer-events-auto absolute bottom-8 left-1/2 z-30 flex flex-wrap items-center gap-2 -translate-x-1/2 rounded-full border border-sky-400/35 bg-[#1c1c24]/95 px-4 py-2.5 shadow-[0_24px_70px_rgba(0,0,0,0.85)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
+            <span className="rounded-full bg-sky-500/20 px-2.5 py-1 text-xs font-semibold text-sky-300">
+              已选中 {selectedNodes.length} 个节点
+            </span>
+
+            <button
+              type="button"
+              onClick={() =>
+                fuseNodeIdsInto(
+                  selectedNodes.map((n) => n.id),
+                  'imageGen'
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-black shadow hover:bg-zinc-200 transition-colors"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+              引用融合生成新图片
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                fuseNodeIdsInto(
+                  selectedNodes.map((n) => n.id),
+                  'videoGen'
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/15 transition-colors"
+            >
+              <Film className="h-3.5 w-3.5 text-rose-400" />
+              首尾帧融合生视频
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                fuseNodeIdsInto(
+                  selectedNodes.map((n) => n.id),
+                  'llmFission'
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/15 transition-colors"
+            >
+              <ScrollText className="h-3.5 w-3.5 text-violet-400" />
+              综合素材写剧本
+            </button>
+          </div>
+        ) : (
+          <FloatingNodeComposer
+            node={selectedNode}
+            workspaceId={activeWorkspaceId || ''}
+            apiConfigs={apiConfigs}
+            products={products}
+            upstreamReferences={selectedUpstreamInfo.refs}
+            allCanvasNodes={nodes}
+            isRunningAll={isRunningAll}
+            onUpdateData={updateNodeData}
+            onRunNode={runSingleNode}
+            onFanOutShots={fanOutStoryboardShots}
+            onConnectNode={(srcId, tgtId) => connectNodes(srcId, tgtId)}
+            onDisconnectNode={disconnectNodes}
+            onOpenInspector={() => setInspectorOpen((v) => !v)}
+          />
+        )}
+
+        {/* 左下角轻量画布状态 & 连线引导胶囊 */}
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 text-[11px] text-zinc-400">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#19191f]/90 px-3 py-1 backdrop-blur-md tabular-nums">
+            <span className="font-medium text-zinc-200">{zoomPercent}%</span>
+            {nodes.length > 0 && (
+              <>
+                <span className="text-zinc-600">·</span>
+                <span>{nodes.length} 节点</span>
+                <span className="hidden md:inline text-zinc-600">·</span>
+                <span className="hidden md:inline text-zinc-400">
+                  拖蓝白圆点可连任意节点 · 两素材相连自动融合 · 双击连线断开 · Shift框选多节点融合
+                </span>
+              </>
+            )}
             {isRunningAll && (
               <>
-                <span>·</span>
-                <span className="text-indigo-600 font-medium flex items-center gap-1">
+                <span className="text-zinc-600">·</span>
+                <span className="flex items-center gap-1 text-sky-400">
                   <Loader2 className="h-3 w-3 animate-spin" />
-                  工作流执行中
+                  生成中
                 </span>
               </>
             )}
           </div>
-
-          <div className="hidden lg:flex items-center gap-2 rounded-full border bg-card/85 backdrop-blur-md px-4 py-1 shadow-xs">
-            <span className="font-medium text-foreground">双击空白 / 右键 / 按 /</span>
-            <span>快捷加节点</span>
-            <span>·</span>
-            <span>拖线松手接下游</span>
-            <span>·</span>
-            <span>Ctrl+Z 撤销 / Ctrl+S 保存 / 0 居中</span>
-          </div>
         </div>
 
-        {/* 即梦 / LibTV 风格双击快捷添加节点菜单 */}
+        {/* 双击空白 / 右侧 (+) 快捷创建菜单 */}
         <QuickAddMenu
           open={quickAdd.open}
           screenX={quickAdd.screenX}
@@ -2411,7 +3265,7 @@ function CanvasEditor() {
           onClose={() => setQuickAdd((prev) => ({ ...prev, open: false }))}
         />
 
-        {/* 右键节点快捷菜单 */}
+        {/* 深色右键节点菜单 */}
         {ctxMenuNode && (
           <div
             style={{
@@ -2421,9 +3275,9 @@ function CanvasEditor() {
             onMouseLeave={() =>
               setNodeCtxMenu((prev) => ({ ...prev, open: false }))
             }
-            className="absolute z-40 w-48 rounded-xl border bg-popover/95 backdrop-blur-md p-1.5 shadow-xl text-xs space-y-0.5"
+            className="absolute z-40 w-48 space-y-0.5 rounded-2xl border border-white/12 bg-[#1c1c22]/98 p-1.5 text-xs text-zinc-200 shadow-2xl backdrop-blur-xl"
           >
-            <div className="px-2.5 py-1 text-[10px] font-semibold text-muted-foreground truncate border-b mb-1">
+            <div className="mb-1 truncate border-b border-white/10 px-2.5 py-1 text-[10px] font-semibold text-zinc-400">
               {ctxMenuNode.data.label}
             </div>
 
@@ -2434,9 +3288,9 @@ function CanvasEditor() {
                   setNodeCtxMenu((p) => ({ ...p, open: false }));
                   runSingleNode(ctxMenuNode.id);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/10"
               >
-                <Play className="h-3.5 w-3.5 text-primary" />
+                <Play className="h-3.5 w-3.5 text-sky-400" />
                 运行此节点
               </button>
             )}
@@ -2447,18 +3301,18 @@ function CanvasEditor() {
                 setNodeCtxMenu((p) => ({ ...p, open: false }));
                 runDownstreamFrom(ctxMenuNode.id);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/10"
             >
-              <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
+              <RefreshCw className="h-3.5 w-3.5 text-indigo-400" />
               触发下游重算
             </button>
 
             <button
               type="button"
               onClick={() => openQuickAddFromNode(ctxMenuNode.id)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/10"
             >
-              <Plus className="h-3.5 w-3.5 text-emerald-600" />
+              <Plus className="h-3.5 w-3.5 text-emerald-400" />
               向右延伸下游节点
             </button>
 
@@ -2468,7 +3322,7 @@ function CanvasEditor() {
                 setNodeCtxMenu((p) => ({ ...p, open: false }));
                 duplicateNode(ctxMenuNode.id);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/10"
             >
               <Copy className="h-3.5 w-3.5" />
               复制节点
@@ -2485,21 +3339,21 @@ function CanvasEditor() {
                   setNodeCtxMenu((p) => ({ ...p, open: false }));
                   archiveSingleNode(ctxMenuNode.id);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/10"
               >
-                <FolderPlus className="h-3.5 w-3.5 text-amber-600" />
+                <FolderPlus className="h-3.5 w-3.5 text-amber-400" />
                 存入云端素材库
               </button>
             )}
 
-            <div className="my-1 h-px bg-border" />
+            <div className="my-1 h-px bg-white/10" />
             <button
               type="button"
               onClick={() => {
                 setNodeCtxMenu((p) => ({ ...p, open: false }));
                 deleteNode(ctxMenuNode.id);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-rose-400 hover:bg-rose-500/15"
             >
               <Trash2 className="h-3.5 w-3.5" />
               删除节点
@@ -2513,10 +3367,10 @@ function CanvasEditor() {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <LayoutTemplate className="h-5 w-5 text-primary" />
-                工作流模板市场
+                创作流模板库
               </DialogTitle>
               <DialogDescription>
-                选择标准化 AI 创作内容生产流模板，一键加载到当前白板并自动绑定首款产品档案。
+                按需选用 Toonflow 漫剧分镜流或电商短视频模板（新建画布默认保持纯净空白）。
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-3">
@@ -2527,7 +3381,7 @@ function CanvasEditor() {
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm">{tpl.name}</span>
+                      <span className="text-sm font-semibold">{tpl.name}</span>
                       <Badge variant="secondary" className="text-[10px]">
                         {tpl.badge}
                       </Badge>
@@ -2539,7 +3393,7 @@ function CanvasEditor() {
                     onClick={() => applyTemplate(tpl.id)}
                     className="shrink-0"
                   >
-                    立即套用
+                    加载到画布
                   </Button>
                 </div>
               ))}
@@ -2547,23 +3401,23 @@ function CanvasEditor() {
           </DialogContent>
         </Dialog>
 
-        {/* 新建工作流弹窗 */}
+        {/* 新建空白工作流弹窗 */}
         <Dialog open={newWfOpen} onOpenChange={setNewWfOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>新建节点画布工作流</DialogTitle>
+              <DialogTitle>新建空白创作画布</DialogTitle>
               <DialogDescription>
-                将基于「爆款短视频全链路生产流」初始化一张新的协作画布。
+                创建一张全新的空白无限画布，可自由添加剧本、分镜、生图与生视频节点。
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleCreateWorkflow} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="wf-name">工作流名称</Label>
+                <Label htmlFor="wf-name">画布名称</Label>
                 <Input
                   id="wf-name"
                   value={newWfName}
                   onChange={(e) => setNewWfName(e.target.value)}
-                  placeholder="例如：618 防晒衣主推全案工作流"
+                  placeholder="例如：第一集《雨夜惊鸿》分镜画布"
                   required
                 />
               </div>
@@ -2575,7 +3429,7 @@ function CanvasEditor() {
                 >
                   取消
                 </Button>
-                <Button type="submit">创建画布</Button>
+                <Button type="submit">创建空白画布</Button>
               </DialogFooter>
             </form>
           </DialogContent>
@@ -2589,8 +3443,8 @@ export default function CanvasPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-          正在加载创作画布...
+        <div className="flex h-full items-center justify-center bg-[#111114] text-sm text-zinc-400">
+          正在加载无限画布...
         </div>
       }
     >

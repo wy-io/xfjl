@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decryptApiKey, encryptApiKey, maskApiKey } from '@/lib/crypto';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
@@ -43,15 +43,22 @@ import type {
 export interface AuthContext {
   userId: string;
   email: string;
+  displayName?: string;
+  avatarUrl?: string;
+  bio?: string;
   isDemo: boolean;
   supabase: SupabaseClient | null;
 }
 
 export async function getAuthContext(): Promise<AuthContext | null> {
   if (!isSupabaseConfigured()) {
+    const store = readLocalStore();
     return {
       userId: DEMO_USER_ID,
       email: DEMO_USER_EMAIL,
+      displayName: store.user_profile?.displayName || '',
+      avatarUrl: store.user_profile?.avatarUrl || '',
+      bio: store.user_profile?.bio || '',
       isDemo: true,
       supabase: null,
     };
@@ -69,11 +76,98 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     return null;
   }
 
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
   return {
     userId: user.id,
     email: user.email || 'user@workspace',
+    displayName: typeof meta.display_name === 'string' ? meta.display_name : '',
+    avatarUrl: typeof meta.avatar_url === 'string' ? meta.avatar_url : '',
+    bio: typeof meta.bio === 'string' ? meta.bio : '',
     isDemo: false,
     supabase,
+  };
+}
+
+export async function updateUserProfileRecord(
+  ctx: AuthContext,
+  payload: {
+    displayName?: string;
+    avatarUrl?: string;
+    bio?: string;
+  }
+): Promise<{
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string;
+  bio: string;
+  isDemo: boolean;
+}> {
+  const nextDisplayName =
+    payload.displayName !== undefined
+      ? payload.displayName.trim().slice(0, 40)
+      : ctx.displayName || '';
+  const nextAvatarUrl =
+    payload.avatarUrl !== undefined
+      ? payload.avatarUrl.trim()
+      : ctx.avatarUrl || '';
+  const nextBio =
+    payload.bio !== undefined ? payload.bio.trim().slice(0, 160) : ctx.bio || '';
+
+  if (ctx.isDemo || !ctx.supabase) {
+    const store = readLocalStore();
+    store.user_profile = {
+      displayName: nextDisplayName,
+      avatarUrl: nextAvatarUrl,
+      bio: nextBio,
+    };
+    writeLocalStore(store);
+    return {
+      id: ctx.userId,
+      email: ctx.email,
+      displayName: nextDisplayName,
+      avatarUrl: nextAvatarUrl,
+      bio: nextBio,
+      isDemo: true,
+    };
+  }
+
+  const metaPatch = {
+    display_name: nextDisplayName,
+    avatar_url: nextAvatarUrl,
+    bio: nextBio,
+  };
+
+  // Use admin client when available so metadata updates succeed reliably on server routes
+  const admin = createSupabaseAdminClient();
+  if (admin) {
+    const { data: existing } = await admin.auth.admin.getUserById(ctx.userId);
+    const mergedMeta = {
+      ...((existing?.user?.user_metadata as Record<string, unknown>) || {}),
+      ...metaPatch,
+    };
+    const { error } = await admin.auth.admin.updateUserById(ctx.userId, {
+      user_metadata: mergedMeta,
+    });
+    if (error) {
+      throw new Error(`更新个人资料失败：${error.message}`);
+    }
+  } else {
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: metaPatch,
+    });
+    if (error) {
+      throw new Error(`更新个人资料失败：${error.message}`);
+    }
+  }
+
+  return {
+    id: ctx.userId,
+    email: ctx.email,
+    displayName: nextDisplayName,
+    avatarUrl: nextAvatarUrl,
+    bio: nextBio,
+    isDemo: false,
   };
 }
 

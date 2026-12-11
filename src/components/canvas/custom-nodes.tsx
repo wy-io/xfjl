@@ -1,13 +1,12 @@
 'use client';
 
-import React from 'react';
-import Link from 'next/link';
+import React, { useRef, useState } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
   Check,
   CheckCircle2,
-  Clock,
+  Clapperboard,
   Copy,
   Download,
   Eye,
@@ -17,285 +16,327 @@ import {
   FolderPlus,
   GitBranch,
   Image as ImageIcon,
+  ImagePlus,
   Loader2,
+  Mountain,
   Package,
   PauseCircle,
   Play,
   Plus,
-  RefreshCw,
+  ScrollText,
   Sparkles,
   StickyNote,
+  Sun,
   Trash2,
+  Upload,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCanvasActions } from './canvas-context';
-import type {
-  CanvasNodeData,
-  CanvasNodeStatus,
-  LlmFissionMode,
-} from '@/lib/types';
+import type { CanvasNodeData, CanvasNodeStatus } from '@/lib/types';
 import { copyToClipboard } from '@/lib/utils';
 
 export type WorkflowNode = Node<CanvasNodeData>;
 
-const STATUS_BADGE: Record<
+const STATUS_DOT: Record<
   CanvasNodeStatus,
-  { label: string; className: string; icon: React.ComponentType<{ className?: string }> }
+  { label: string; badgeClass: string; icon?: React.ComponentType<{ className?: string }> }
 > = {
   idle: {
-    label: '待运行',
-    className: 'bg-slate-100 text-slate-600 border-slate-200',
-    icon: Clock,
+    label: '',
+    badgeClass: 'text-zinc-500',
   },
   running: {
-    label: '执行中',
-    className: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    label: '生成中',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
     icon: Loader2,
   },
   done: {
-    label: '已完成',
-    className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: '已就绪',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
     icon: CheckCircle2,
   },
   stale: {
-    label: '上游已更新',
-    className: 'bg-amber-50 text-amber-700 border-amber-200',
+    label: '待同步',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
     icon: AlertCircle,
   },
   paused: {
-    label: '上游失败暂停',
-    className: 'bg-orange-50 text-orange-700 border-orange-200',
+    label: '已暂停',
+    badgeClass: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
     icon: PauseCircle,
   },
   error: {
     label: '失败',
-    className: 'bg-rose-50 text-rose-700 border-rose-200',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
     icon: AlertCircle,
   },
 };
 
-function NodeShell({
+function getFrameWidthClass(aspectRatio?: string): string {
+  if (aspectRatio === '9:16' || aspectRatio === '3:4') return 'w-[270px]';
+  if (aspectRatio === '1:1') return 'w-[310px]';
+  return 'w-[380px]';
+}
+
+function getAspectStageClass(aspectRatio?: string): string {
+  if (aspectRatio === '9:16') return 'aspect-[9/15]';
+  if (aspectRatio === '3:4') return 'aspect-[3/4]';
+  if (aspectRatio === '1:1') return 'aspect-square';
+  if (aspectRatio === '4:3') return 'aspect-[4/3]';
+  return 'aspect-video';
+}
+
+function StudioNodeShell({
   id,
   data,
   selected,
-  headerClass,
+  widthClass = 'w-[350px]',
   icon: Icon,
-  hasTarget = true,
-  hasSource = true,
   canRun = true,
   canArchive = false,
-  onTriggerDownstream = false,
   children,
 }: {
   id: string;
   data: CanvasNodeData;
   selected?: boolean;
-  headerClass: string;
+  widthClass?: string;
   icon: React.ComponentType<{ className?: string }>;
-  hasTarget?: boolean;
-  hasSource?: boolean;
   canRun?: boolean;
   canArchive?: boolean;
-  onTriggerDownstream?: boolean;
   children: React.ReactNode;
 }) {
   const {
     runSingleNode,
-    runDownstreamFrom,
     deleteNode,
+    duplicateNode,
     openQuickAddFromNode,
     archiveSingleNode,
     isRunningAll,
   } = useCanvasActions();
 
-  const statusMeta = STATUS_BADGE[data.status || 'idle'];
+  const status = data.status || 'idle';
+  const statusMeta = STATUS_DOT[status];
   const StatusIcon = statusMeta.icon;
 
   return (
-    <div
-      className={`group relative w-[320px] rounded-2xl border bg-card/95 backdrop-blur-sm text-card-foreground shadow-md transition-all hover:shadow-xl ${
-        selected ? 'border-primary ring-2 ring-primary/35 shadow-xl' : ''
-      }`}
-    >
-      {hasTarget && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          className="!-left-2 !h-3.5 !w-3.5 !border-2 !border-white !bg-primary shadow-sm transition-transform hover:scale-125"
-        />
-      )}
-
-      <div
-        className={`flex items-center justify-between rounded-t-2xl border-b px-3 py-2 ${headerClass}`}
-      >
+    <div className={`group relative ${widthClass} select-none`}>
+      {/* Floating Top Header Outside Frame */}
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Icon className="h-4 w-4 shrink-0" />
-          <span className="truncate text-xs font-semibold">{data.label}</span>
+          <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          <span className="truncate text-xs font-medium text-zinc-300">
+            {data.label}
+          </span>
+          {status !== 'idle' && statusMeta.label && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${statusMeta.badgeClass}`}
+            >
+              {StatusIcon && (
+                <StatusIcon
+                  className={`h-2.5 w-2.5 ${
+                    status === 'running' ? 'animate-spin' : ''
+                  }`}
+                />
+              )}
+              {status === 'running' && data.progress
+                ? `${data.progress}%`
+                : statusMeta.label}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1 nodrag">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${statusMeta.className}`}
-          >
-            <StatusIcon
-              className={`h-2.5 w-2.5 ${
-                data.status === 'running' ? 'animate-spin' : ''
-              }`}
-            />
-            {statusMeta.label}
-          </span>
-
+        {/* Hover / Selected Micro Toolbar */}
+        <div
+          className={`nodrag flex items-center gap-0.5 rounded-full border border-white/10 bg-[#1c1c22]/95 px-1 py-0.5 backdrop-blur transition-opacity ${
+            selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+          }`}
+        >
           {canRun && (
             <button
               type="button"
-              onClick={() => runSingleNode(id)}
-              disabled={isRunningAll || data.status === 'running'}
-              title="运行此节点"
-              className="rounded p-1 hover:bg-black/10 disabled:opacity-40"
+              onClick={(e) => {
+                e.stopPropagation();
+                runSingleNode(id);
+              }}
+              disabled={isRunningAll || status === 'running'}
+              title="运行节点"
+              className="rounded-full p-1 text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-40"
             >
-              <Play className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          {onTriggerDownstream && (
-            <button
-              type="button"
-              onClick={() => runDownstreamFrom(id)}
-              disabled={isRunningAll}
-              title="触发下游重新生成"
-              className="rounded p-1 hover:bg-black/10 disabled:opacity-40"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <Play className="h-3 w-3 fill-current" />
             </button>
           )}
 
           {canArchive && (
             <button
               type="button"
-              onClick={() => archiveSingleNode(id)}
-              title="保存成果到云端素材库"
-              className="rounded p-1 hover:bg-black/10"
+              onClick={(e) => {
+                e.stopPropagation();
+                archiveSingleNode(id);
+              }}
+              title="存入云端素材库"
+              className="rounded-full p-1 text-zinc-300 hover:bg-white/10 hover:text-white"
             >
-              <FolderPlus className="h-3.5 w-3.5" />
+              <FolderPlus className="h-3 w-3" />
             </button>
           )}
 
           <button
             type="button"
-            onClick={() => deleteNode(id)}
-            disabled={isRunningAll}
-            title="删除节点"
-            className="rounded p-1 text-rose-600 hover:bg-rose-500/10 disabled:opacity-40"
+            onClick={(e) => {
+              e.stopPropagation();
+              duplicateNode(id);
+            }}
+            title="复制节点"
+            className="rounded-full p-1 text-zinc-300 hover:bg-white/10 hover:text-white"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Copy className="h-3 w-3" />
           </button>
-        </div>
-      </div>
 
-      <div className="p-3 space-y-2.5 text-xs">{children}</div>
-
-      {data.errorMessage && (
-        <div className="mx-3 mb-3 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] text-rose-700 leading-relaxed">
-          {data.errorMessage}
-        </div>
-      )}
-
-      {hasSource && (
-        <>
-          <Handle
-            type="source"
-            position={Position.Right}
-            className="!-right-2 !h-3.5 !w-3.5 !border-2 !border-white !bg-primary shadow-sm transition-transform hover:scale-125"
-          />
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              openQuickAddFromNode(id);
+              deleteNode(id);
             }}
-            title="快速添加下游节点（或直接拖出连线松手）"
-            className="nodrag absolute -right-9 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full border bg-background text-primary shadow-md opacity-0 group-hover:opacity-100 hover:bg-primary hover:text-white transition-all"
+            disabled={isRunningAll}
+            title="删除节点"
+            className="rounded-full p-1 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-400 disabled:opacity-40"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Trash2 className="h-3 w-3" />
           </button>
-        </>
-      )}
+        </div>
+      </div>
+
+      {/* Main Dark Studio Visual Card */}
+      <div
+        className={`relative overflow-hidden rounded-[22px] border bg-[#18181d] text-zinc-100 transition-all duration-200 ${
+          selected
+            ? 'border-white/85 shadow-[0_0_0_1px_rgba(255,255,255,0.28),0_24px_64px_rgba(0,0,0,0.75)]'
+            : 'border-white/12 shadow-[0_14px_40px_rgba(0,0,0,0.55)] hover:border-white/30'
+        }`}
+      >
+        {children}
+
+        {data.errorMessage && (
+          <div className="border-t border-rose-500/25 bg-rose-950/60 px-3 py-2 text-[11px] text-rose-200 leading-relaxed">
+            {data.errorMessage}
+          </div>
+        )}
+      </div>
+
+      {/* 4-Side Universal Glowing Magnetic Ports (Loose Connection Mode: drag ANY port to ANY node!) */}
+      <Handle
+        type="target"
+        id="left"
+        position={Position.Left}
+        title="拖出或拖入连线（左端口）"
+        className="!-left-2.5 !top-[54%] !h-4 !w-4 !rounded-full !border-2 !border-sky-300/85 !bg-[#18181d] !shadow-[0_0_12px_rgba(56,189,248,0.45)] transition-all hover:!scale-125 hover:!border-white hover:!bg-sky-400 cursor-crosshair"
+      />
+      <Handle
+        type="source"
+        id="right"
+        position={Position.Right}
+        title="按住拖出连线，直接拖到目标节点卡片上即可自动吸附"
+        className="!-right-2.5 !top-[54%] !h-4 !w-4 !rounded-full !border-2 !border-sky-300/85 !bg-[#18181d] !shadow-[0_0_12px_rgba(56,189,248,0.45)] transition-all hover:!scale-125 hover:!border-white hover:!bg-sky-400 cursor-crosshair"
+      />
+      <Handle
+        type="target"
+        id="top"
+        position={Position.Top}
+        title="上下节点竖向连线端口（上）"
+        className="!top-5 !left-1/2 !-translate-x-1/2 !h-3.5 !w-3.5 !rounded-full !border-2 !border-sky-300/75 !bg-[#18181d] !opacity-0 group-hover:!opacity-100 !shadow-[0_0_10px_rgba(56,189,248,0.45)] transition-all hover:!scale-125 hover:!opacity-100 hover:!border-white hover:!bg-sky-400 cursor-crosshair"
+      />
+      <Handle
+        type="source"
+        id="bottom"
+        position={Position.Bottom}
+        title="上下节点竖向连线端口（下）"
+        className="!-bottom-2 !left-1/2 !-translate-x-1/2 !h-3.5 !w-3.5 !rounded-full !border-2 !border-sky-300/75 !bg-[#18181d] !opacity-0 group-hover:!opacity-100 !shadow-[0_0_10px_rgba(56,189,248,0.45)] transition-all hover:!scale-125 hover:!opacity-100 hover:!border-white hover:!bg-sky-400 cursor-crosshair"
+      />
+
+      {/* Offset (+) Quick-Add Button */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          openQuickAddFromNode(id);
+        }}
+        title="点击快捷添加下游节点（拖蓝白圆点可自由连线）"
+        className={`nodrag absolute -right-12 top-[54%] -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-white/25 bg-[#1b1b22] text-zinc-200 shadow-lg transition-all hover:scale-110 hover:border-white hover:bg-white hover:text-black ${
+          selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+        }`}
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 }
 
-// 0. 文本 / Prompt 节点
+// 0. 自由提示词 / 创意便签节点
 export function TextNoteNode({ id, data, selected }: NodeProps<WorkflowNode>) {
   const { updateNodeData } = useCanvasActions();
   const text = data.noteText || '';
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-teal-50/90 text-teal-900"
+      widthClass="w-[310px]"
       icon={StickyNote}
-      hasTarget={false}
       canRun={false}
-      onTriggerDownstream
     >
-      <div className="flex items-center justify-between">
-        <label className="text-[11px] font-medium text-muted-foreground">
-          提示词 / 创意脚本
-        </label>
-        {text && (
-          <button
-            type="button"
-            onClick={async () => {
-              await copyToClipboard(text);
-              toast.success('已复制节点文本');
-            }}
-            className="nodrag inline-flex items-center gap-1 text-[10px] text-teal-700 hover:underline"
-          >
-            <Copy className="h-2.5 w-2.5" />
-            复制
-          </button>
-        )}
+      <div className="p-4 space-y-2">
+        <textarea
+          rows={5}
+          value={text}
+          onChange={(e) =>
+            updateNodeData(
+              id,
+              { noteText: e.target.value, status: 'done' },
+              true
+            )
+          }
+          placeholder="输入灵感提示词、角色设定或旁白文案，连线到任意节点即可传递..."
+          className="nodrag nowheel w-full resize-none bg-transparent text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 outline-none"
+        />
+        <div className="flex items-center justify-between border-t border-white/8 pt-2 text-[10px] text-zinc-500">
+          <span>文本灵感卡片</span>
+          {text && (
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.stopPropagation();
+                await copyToClipboard(text);
+                toast.success('已复制文本内容');
+              }}
+              className="nodrag text-zinc-400 hover:text-white"
+            >
+              复制文本
+            </button>
+          )}
+        </div>
       </div>
-      <textarea
-        rows={4}
-        value={text}
-        onChange={(e) =>
-          updateNodeData(
-            id,
-            { noteText: e.target.value, status: 'done' },
-            true
-          )
-        }
-        placeholder="输入画面描述 Prompt、卖点脚本或运镜需求，连线到生图/生视频/LLM 节点即可自动传递..."
-        className="nodrag nowheel w-full rounded-md border bg-background px-2 py-1.5 text-xs leading-relaxed outline-none focus:ring-1 focus:ring-teal-500 resize-none"
-      />
-    </NodeShell>
+    </StudioNodeShell>
   );
 }
 
 // 1. 产品档案输入节点
 export function ProductInputNode({ id, data, selected }: NodeProps<WorkflowNode>) {
-  const { products, updateNodeData, runDownstreamFrom, isRunningAll } =
-    useCanvasActions();
+  const { products, updateNodeData } = useCanvasActions();
   const product = products.find((p) => p.id === data.productId);
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-indigo-50/90 text-indigo-900"
+      widthClass="w-[310px]"
       icon={Package}
-      hasTarget={false}
       canRun={false}
-      onTriggerDownstream
     >
-      <div className="space-y-1">
-        <label className="text-[11px] font-medium text-muted-foreground">
-          关联产品档案
-        </label>
+      <div className="p-4 space-y-3">
         <select
           value={data.productId || ''}
           onChange={(e) =>
@@ -305,346 +346,399 @@ export function ProductInputNode({ id, data, selected }: NodeProps<WorkflowNode>
               true
             )
           }
-          className="nodrag w-full rounded-md border bg-background px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary"
+          className="nodrag w-full rounded-xl border border-white/12 bg-[#222229] px-3 py-2 text-xs text-zinc-100 outline-none focus:border-white/40"
         >
-          <option value="">-- 请选择产品 --</option>
+          <option value="">-- 选择关联产品档案 --</option>
           {products.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
           ))}
         </select>
-      </div>
 
-      {product && (
-        <div className="rounded-md bg-muted/50 p-2 text-[11px] text-muted-foreground space-y-1">
-          <div className="font-medium text-foreground line-clamp-1">
-            {product.name}
+        {product ? (
+          <div className="rounded-xl bg-white/[0.04] p-3 space-y-1.5">
+            <div className="flex items-center gap-2">
+              {product.reference_images?.[0] && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={product.reference_images[0]}
+                  alt={product.name}
+                  className="h-10 w-10 rounded-lg object-cover border border-white/10 shrink-0"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-zinc-100">
+                  {product.name}
+                </div>
+                <div className="truncate text-[10px] text-zinc-400">
+                  {product.specs_and_price || '已关联卖点与受众画像'}
+                </div>
+              </div>
+            </div>
+            <p className="line-clamp-2 text-[11px] text-zinc-400 leading-relaxed">
+              {product.selling_points}
+            </p>
           </div>
-          <div className="line-clamp-2">{product.selling_points}</div>
-        </div>
-      )}
-
-      <div className="space-y-1">
-        <label className="text-[11px] font-medium text-muted-foreground">
-          临时钩子 / 卖点补充（修改后可重算下游）
-        </label>
-        <textarea
-          rows={2}
-          value={data.customHookNote || ''}
-          onChange={(e) =>
-            updateNodeData(
-              id,
-              { customHookNote: e.target.value, status: 'done' },
-              true
-            )
-          }
-          placeholder="例如：本场新增买1送1机制..."
-          className="nodrag nowheel w-full rounded-md border bg-background px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary resize-none"
-        />
+        ) : (
+          <div className="rounded-xl border border-dashed border-white/10 py-5 text-center text-[11px] text-zinc-500">
+            选择产品后自动向下游注入卖点与参考图
+          </div>
+        )}
       </div>
-
-      <button
-        type="button"
-        disabled={isRunningAll}
-        onClick={() => runDownstreamFrom(id)}
-        className="nodrag flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-      >
-        <RefreshCw className="h-3 w-3" />
-        触发下游重新生成
-      </button>
-    </NodeShell>
+    </StudioNodeShell>
   );
 }
 
-// 2. 素材库输入节点
+// 2. 云端/本地素材输入节点（支持卡内直传本地图片与云端选取）
 export function AssetInputNode({ id, data, selected }: NodeProps<WorkflowNode>) {
-  const { assets, updateNodeData } = useCanvasActions();
-  const selectedAsset = assets.find((a) => a.id === data.assetId);
+  const { workspaceId, assets, updateNodeData } = useCanvasActions();
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(false);
 
+  const selectedAsset = assets.find((a) => a.id === data.assetId);
   const displayUrl = data.assetFileUrl || selectedAsset?.file_url || '';
   const displayContent = data.assetContent || selectedAsset?.content || '';
-  const displayType = data.assetType || selectedAsset?.asset_type || 'copywriting';
+  const displayType = data.assetType || selectedAsset?.asset_type || 'image';
+
+  const handleUploadLocal = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('workspaceId', workspaceId);
+      fd.append('folder', 'canvas-assets');
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const d = await res.json();
+      if (!res.ok || !d.url) {
+        toast.error(d.error || '上传素材失败');
+        return;
+      }
+      const cleanTitle =
+        file.name.replace(/\.[^.]+$/, '').slice(0, 16) || '本地参考图';
+      updateNodeData(
+        id,
+        {
+          label: cleanTitle,
+          assetTitle: cleanTitle,
+          assetType: file.type.startsWith('video/') ? 'video' : 'image',
+          assetFileUrl: d.url,
+          status: 'done',
+        },
+        true
+      );
+      toast.success(`已上传素材「${cleanTitle}」`);
+    } catch {
+      toast.error('素材上传失败');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  };
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-emerald-50/90 text-emerald-900"
+      widthClass="w-[300px]"
       icon={displayType === 'image' || displayType === 'video' ? FileImage : FileText}
-      hasTarget={false}
       canRun={false}
-      onTriggerDownstream
     >
-      <div className="space-y-1">
-        <label className="text-[11px] font-medium text-muted-foreground">
-          选择参考素材（可从左侧抽屉拖入）
-        </label>
-        <select
-          value={data.assetId || ''}
-          onChange={(e) => {
-            const found = assets.find((a) => a.id === e.target.value);
-            updateNodeData(
-              id,
-              {
-                assetId: e.target.value,
-                assetTitle: found?.title || '',
-                assetType: found?.asset_type,
-                assetContent: found?.content || '',
-                assetFileUrl: found?.file_url || '',
-                status: 'done',
-              },
-              true
-            );
-          }}
-          className="nodrag w-full rounded-md border bg-background px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary"
-        >
-          <option value="">-- 选择云端素材 --</option>
-          {assets.map((a) => (
-            <option key={a.id} value={a.id}>
-              [{a.asset_type}] {a.title}
-            </option>
-          ))}
-        </select>
-      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+        className="hidden"
+        onChange={handleUploadLocal}
+      />
 
-      {displayUrl && (displayType === 'image' || displayType === 'video') && (
-        <div className="overflow-hidden rounded-md border bg-muted">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={displayUrl}
-            alt={data.assetTitle || '参考素材'}
-            className="h-24 w-full object-cover"
-          />
+      {displayUrl && (displayType === 'image' || displayType === 'video') ? (
+        <div className="group/asset relative aspect-video w-full bg-[#121216]">
+          {displayType === 'video' ? (
+            <video
+              src={displayUrl}
+              controls
+              className="nodrag h-full w-full object-cover"
+            />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={displayUrl}
+              alt={data.assetTitle || '参考素材'}
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute bottom-2 left-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] text-zinc-200 backdrop-blur max-w-[170px] truncate">
+            {data.assetTitle || selectedAsset?.title || '参考素材'}
+          </div>
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={(e) => {
+              e.stopPropagation();
+              fileRef.current?.click();
+            }}
+            className="nodrag absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-medium text-zinc-100 opacity-0 group-hover/asset:opacity-100 backdrop-blur hover:bg-black transition-opacity"
+          >
+            {uploading ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Upload className="h-3 w-3" />
+            )}
+            更换图片
+          </button>
+        </div>
+      ) : displayContent ? (
+        <div className="p-4 space-y-2">
+          <div className="text-xs font-medium text-zinc-200 truncate">
+            {data.assetTitle || selectedAsset?.title || '文本素材'}
+          </div>
+          <div className="nowheel max-h-28 overflow-y-auto text-[11px] text-zinc-400 whitespace-pre-wrap leading-relaxed">
+            {displayContent}
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 space-y-3">
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={(e) => {
+              e.stopPropagation();
+              fileRef.current?.click();
+            }}
+            className="nodrag flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] py-6 text-zinc-400 hover:border-sky-400/50 hover:bg-sky-500/5 hover:text-zinc-200 transition-colors"
+          >
+            {uploading ? (
+              <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+            ) : (
+              <ImagePlus className="h-6 w-6 text-sky-400/80" />
+            )}
+            <span className="text-xs font-medium">
+              {uploading ? '上传中...' : '点击上传本地图片素材'}
+            </span>
+            <span className="text-[10px] text-zinc-500">
+              拖圆点相连两个素材，自动合成新图片
+            </span>
+          </button>
+
+          {assets.length > 0 && (
+            <select
+              value={data.assetId || ''}
+              onChange={(e) => {
+                const found = assets.find((a) => a.id === e.target.value);
+                if (!found) return;
+                updateNodeData(
+                  id,
+                  {
+                    label: found.title.slice(0, 14),
+                    assetId: found.id,
+                    assetTitle: found.title,
+                    assetType: found.asset_type,
+                    assetContent: found.content || '',
+                    assetFileUrl: found.file_url || '',
+                    status: 'done',
+                  },
+                  true
+                );
+              }}
+              className="nodrag w-full rounded-xl border border-white/12 bg-[#222229] px-2.5 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-white/40"
+            >
+              <option value="">或从云端素材库选取 ({assets.length})...</option>
+              {assets.map((a) => (
+                <option key={a.id} value={a.id}>
+                  [{a.asset_type}] {a.title}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
-
-      {displayContent && (
-        <div className="nowheel max-h-20 overflow-y-auto rounded-md bg-muted/50 p-2 text-[11px] text-muted-foreground whitespace-pre-wrap">
-          {displayContent}
-        </div>
-      )}
-    </NodeShell>
+    </StudioNodeShell>
   );
 }
 
-// 3. LLM 文本裂变节点（严格仅列 text API）
+// 3. 原创剧本 / LLM 创作节点
 export function LlmFissionNode({ id, data, selected }: NodeProps<WorkflowNode>) {
-  const { apiConfigs, updateNodeData, runDownstreamFrom, isRunningAll } =
-    useCanvasActions();
-  const activeTextConfigs = apiConfigs.filter(
-    (c) => c.is_active && c.api_type === 'text' && (c.models || []).length > 0
-  );
-  const selectedCfg =
-    activeTextConfigs.find((c) => c.id === data.configId) || activeTextConfigs[0];
+  const modeLabel: Record<string, string> = {
+    original_script: '原创短剧/漫剧剧本',
+    hooks: '黄金前3秒钩子',
+    short_video: '短视频口播脚本',
+    seeding_post: '种草图文文案',
+    live_script: '直播带货话术',
+    custom: '自由创意文本',
+  };
+
+  const hasOutput = Boolean(data.outputText?.trim());
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-violet-50/90 text-violet-900"
-      icon={Sparkles}
-      canArchive
-      onTriggerDownstream
+      widthClass="w-[360px]"
+      icon={ScrollText}
+      canArchive={hasOutput}
     >
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">裂变任务</label>
-          <select
-            value={data.fissionMode || 'short_video'}
-            onChange={(e) =>
-              updateNodeData(id, {
-                fissionMode: e.target.value as LlmFissionMode,
-              })
-            }
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="hooks">前3秒黄金钩子</option>
-            <option value="short_video">短视频口播稿</option>
-            <option value="seeding_post">小红书种草图文</option>
-            <option value="live_script">直播逼单话术</option>
-            <option value="custom">自定义裂变</option>
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">文本 API 模型</label>
-          {activeTextConfigs.length > 0 ? (
-            <select
-              value={data.model || selectedCfg?.models[0] || ''}
-              onChange={(e) => {
-                const m = e.target.value;
-                const ownerCfg = activeTextConfigs.find((c) => c.models.includes(m));
-                updateNodeData(id, {
-                  model: m,
-                  configId: ownerCfg?.id || selectedCfg?.id,
-                });
-              }}
-              className="nodrag w-full rounded border bg-background px-1.5 py-1 font-mono text-[10px]"
-            >
-              {activeTextConfigs.flatMap((c) =>
-                c.models.map((m) => (
-                  <option key={`${c.id}-${m}`} value={m}>
-                    {m}
-                  </option>
-                ))
-              )}
-            </select>
-          ) : (
-            <Link
-              href="/settings/api?tab=text"
-              className="nodrag block rounded border border-dashed border-violet-300 bg-violet-50/50 px-2 py-1 text-[10px] text-violet-700 hover:bg-violet-50"
-            >
-              演示模式 · 去配置
-            </Link>
+      <div className="relative min-h-[200px] p-4 flex flex-col justify-between bg-gradient-to-b from-[#1b1b22] to-[#15151a]">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-medium text-violet-300">
+            <Sparkles className="h-2.5 w-2.5" />
+            {modeLabel[data.fissionMode || 'original_script'] || '原创剧本'}
+          </span>
+          {data.model && (
+            <span className="truncate max-w-[140px] font-mono text-[10px] text-zinc-500">
+              {data.model}
+            </span>
           )}
         </div>
-      </div>
 
-      <div className="space-y-1">
-        <label className="text-[10px] text-muted-foreground">指令约束</label>
-        <input
-          value={data.instruction || ''}
-          onChange={(e) => updateNodeData(id, { instruction: e.target.value })}
-          placeholder="输入风格、字数或受众指令..."
-          className="nodrag w-full rounded border bg-background px-2 py-1 text-[11px]"
-        />
-      </div>
+        {data.status === 'running' && !hasOutput ? (
+          <div className="flex flex-1 flex-col items-center justify-center py-10 text-zinc-400 gap-2">
+            <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
+            <span className="text-xs">正在推演剧情与台词...</span>
+          </div>
+        ) : hasOutput ? (
+          <div className="nowheel max-h-[240px] flex-1 overflow-y-auto rounded-xl bg-black/25 p-3 text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap border border-white/5">
+            {data.outputText}
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+            <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/[0.04] text-zinc-500">
+              <ScrollText className="h-5 w-5" />
+            </div>
+            <p className="max-w-[240px] text-xs text-zinc-400 leading-relaxed">
+              {data.instruction
+                ? `诉求：${data.instruction}`
+                : '选中此节点，在下方输入故事梗概、角色设定或脚本需求'}
+            </p>
+          </div>
+        )}
 
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] text-muted-foreground">
-            输出文案（可编辑后重算下游）
-          </label>
-          {data.outputText && (
+        {hasOutput && (
+          <div className="mt-2.5 flex items-center justify-between text-[10px] text-zinc-500">
+            <span>{data.outputText?.length || 0} 字 · 可连线至分镜或生图节点</span>
             <button
               type="button"
-              disabled={isRunningAll}
-              onClick={() => runDownstreamFrom(id)}
-              className="nodrag text-[10px] text-primary hover:underline"
+              onClick={async (e) => {
+                e.stopPropagation();
+                await copyToClipboard(data.outputText || '');
+                toast.success('已复制剧本/文案');
+              }}
+              className="nodrag text-zinc-300 hover:text-white"
             >
-              更新下游
+              复制全文
             </button>
-          )}
-        </div>
-        <textarea
-          rows={4}
-          value={data.outputText || ''}
-          onChange={(e) =>
-            updateNodeData(id, { outputText: e.target.value }, true)
-          }
-          placeholder="点击右上角 ▶ 运行，结果将流式写入此处..."
-          className="nodrag nowheel w-full rounded-md border bg-muted/30 px-2 py-1.5 text-[11px] leading-relaxed outline-none focus:ring-1 focus:ring-primary"
-        />
+          </div>
+        )}
       </div>
-    </NodeShell>
+    </StudioNodeShell>
   );
 }
 
-// 4. 分镜拆解节点
+// 4. Toonflow 智能分镜拆解节点
 export function StoryboardNode({ id, data, selected }: NodeProps<WorkflowNode>) {
-  const { updateNodeData } = useCanvasActions();
+  const { updateNodeData, fanOutStoryboardShots } = useCanvasActions();
   const shots = data.shots || [];
   const selectedIdx = data.selectedShotIndex ?? 0;
   const activeShot = shots[selectedIdx];
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-amber-50/90 text-amber-900"
+      widthClass="w-[370px]"
       icon={GitBranch}
-      canArchive
-      onTriggerDownstream
+      canArchive={shots.length > 0}
     >
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">分镜数</label>
-          <select
-            value={String(data.shotCount || 3)}
-            onChange={(e) =>
-              updateNodeData(id, { shotCount: Number(e.target.value) })
-            }
-            className="nodrag w-full rounded border bg-background px-2 py-1 text-[11px]"
-          >
-            <option value="2">2 个镜头</option>
-            <option value="3">3 个镜头</option>
-            <option value="4">4 个镜头</option>
-          </select>
-        </div>
+      <div className="min-h-[205px] p-4 flex flex-col justify-between bg-gradient-to-b from-[#1b1b22] to-[#15151a]">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-medium text-amber-300">
+            <Clapperboard className="h-2.5 w-2.5" />
+            智能分镜 · {data.shotCount || 3} 镜 · {data.aspectRatio || '16:9'}
+          </span>
 
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">画面比例</label>
-          <select
-            value={data.aspectRatio || '9:16'}
-            onChange={(e) =>
-              updateNodeData(id, { aspectRatio: e.target.value }, true)
-            }
-            className="nodrag w-full rounded border bg-background px-2 py-1 text-[11px]"
-          >
-            <option value="9:16">9:16 竖屏</option>
-            <option value="16:9">16:9 横屏</option>
-            <option value="1:1">1:1 方图</option>
-            <option value="3:4">3:4 图文</option>
-          </select>
-        </div>
-      </div>
-
-      {shots.length > 0 ? (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap gap-1 nodrag">
-            {shots.map((s, idx) => (
-              <button
-                key={s.shot_number}
-                type="button"
-                onClick={() =>
-                  updateNodeData(id, { selectedShotIndex: idx }, true)
-                }
-                className={`rounded px-2 py-0.5 text-[10px] font-medium border ${
-                  idx === selectedIdx
-                    ? 'bg-amber-600 text-white border-amber-600'
-                    : 'bg-background text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                镜 #{s.shot_number}
-              </button>
-            ))}
-          </div>
-
-          {activeShot && (
-            <div className="nowheel max-h-28 overflow-y-auto rounded-md border bg-muted/30 p-2 text-[11px] space-y-1">
-              <div className="font-semibold text-foreground">
-                {activeShot.shot_type} · {activeShot.camera_movement}
-              </div>
-              <div className="text-muted-foreground">{activeShot.visual_zh}</div>
-              <div className="rounded bg-slate-900 px-1.5 py-1 font-mono text-[10px] text-slate-100">
-                {activeShot.prompt_en}
-              </div>
-            </div>
+          {shots.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                fanOutStoryboardShots(id);
+              }}
+              className="nodrag inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/30 px-2.5 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-500/30 transition-colors"
+              title="Toonflow 批量出片：将每个镜头自动展开为独立生图节点"
+            >
+              <Zap className="h-2.5 w-2.5" />
+              展开为图片节点
+            </button>
           )}
         </div>
-      ) : (
-        <div className="rounded-md border border-dashed p-3 text-center text-[11px] text-muted-foreground">
-          运行后将自动拆解出结构化中文分镜与英文生图/生视频 Prompt
-        </div>
-      )}
-    </NodeShell>
+
+        {data.status === 'running' ? (
+          <div className="flex flex-1 flex-col items-center justify-center py-10 text-zinc-400 gap-2">
+            <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
+            <span className="text-xs">正在按导演视角拆解景别与运镜...</span>
+          </div>
+        ) : shots.length > 0 ? (
+          <div className="space-y-2.5">
+            <div className="nodrag flex flex-wrap gap-1.5">
+              {shots.map((s, idx) => (
+                <button
+                  key={s.shot_number}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateNodeData(id, { selectedShotIndex: idx }, true);
+                  }}
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-all ${
+                    idx === selectedIdx
+                      ? 'bg-amber-400 text-black shadow'
+                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/12'
+                  }`}
+                >
+                  镜头 {s.shot_number}
+                </button>
+              ))}
+            </div>
+
+            {activeShot && (
+              <div className="nowheel max-h-36 overflow-y-auto rounded-xl border border-white/8 bg-black/30 p-3 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between text-[11px] font-medium text-amber-300">
+                  <span>
+                    {activeShot.shot_type} · {activeShot.camera_movement}
+                  </span>
+                  <span className="text-zinc-500">{activeShot.duration}</span>
+                </div>
+                <p className="text-zinc-200 leading-relaxed text-[11px]">
+                  {activeShot.visual_zh}
+                </p>
+                <p className="line-clamp-2 font-mono text-[10px] text-zinc-500">
+                  {activeShot.prompt_en}
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+            <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/[0.04] text-zinc-500">
+              <Clapperboard className="h-5 w-5" />
+            </div>
+            <p className="max-w-[240px] text-xs text-zinc-400 leading-relaxed">
+              连接上游剧本或在底部输入剧情，自动拆解多镜头画面与英文绘画提示词
+            </p>
+          </div>
+        )}
+      </div>
+    </StudioNodeShell>
   );
 }
 
-// 5. AI 生图节点（严格仅绑定 image API，支持多图结果点选传下游）
+// 5. 纯视觉图片节点（支持多图引用角标预览）
 export function ImageGenNode({ id, data, selected }: NodeProps<WorkflowNode>) {
-  const { apiConfigs, updateNodeData } = useCanvasActions();
-  const imageConfigs = apiConfigs.filter(
-    (c) => c.is_active && c.api_type === 'image' && (c.image_models || []).length > 0
-  );
-  const selectedCompound =
-    data.configId && data.model && imageConfigs.some((c) => c.id === data.configId)
-      ? `${data.configId}::${data.model}`
-      : 'demo_sim';
+  const { updateNodeData, archiveSingleNode } = useCanvasActions();
 
   const resultUrls =
     data.resultUrls && data.resultUrls.length > 0
@@ -653,420 +747,339 @@ export function ImageGenNode({ id, data, selected }: NodeProps<WorkflowNode>) {
         ? [data.resultUrl]
         : [];
   const selectedIdx = data.selectedResultIndex ?? 0;
+  const aspectRatio = data.aspectRatio || '16:9';
+
+  const localRefList = Array.from(
+    new Set(
+      [
+        ...(data.referenceImageUrls || []),
+        ...(data.referenceImageUrl ? [data.referenceImageUrl] : []),
+      ].filter(Boolean)
+    )
+  );
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-indigo-50/90 text-indigo-900"
+      widthClass={getFrameWidthClass(aspectRatio)}
       icon={ImageIcon}
-      canArchive
-      onTriggerDownstream
+      canArchive={resultUrls.length > 0}
     >
-      <div className="grid grid-cols-3 gap-1.5">
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">模式</label>
-          <select
-            value={data.mediaMode || 't2i'}
-            onChange={(e) =>
-              updateNodeData(id, {
-                mediaMode: e.target.value as 't2i' | 'i2i',
-              })
-            }
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="t2i">文生图</option>
-            <option value="i2i">图生图</option>
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">比例</label>
-          <select
-            value={data.aspectRatio || '9:16'}
-            onChange={(e) => updateNodeData(id, { aspectRatio: e.target.value })}
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="9:16">9:16</option>
-            <option value="16:9">16:9</option>
-            <option value="1:1">1:1</option>
-            <option value="3:4">3:4</option>
-            <option value="4:3">4:3</option>
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">张数</label>
-          <select
-            value={String(data.batchCount || 1)}
-            onChange={(e) =>
-              updateNodeData(id, { batchCount: Number(e.target.value) })
-            }
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="1">1 张</option>
-            <option value="2">2 张</option>
-            <option value="3">3 张</option>
-            <option value="4">4 张</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] text-muted-foreground">
-            图片 API 专用模型
-          </label>
-          {imageConfigs.length === 0 && (
-            <Link
-              href="/settings/api?tab=image"
-              className="nodrag text-[10px] font-medium text-indigo-600 hover:underline"
-            >
-              + 配置图片 API
-            </Link>
-          )}
-        </div>
-        <select
-          value={selectedCompound}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (val === 'demo_sim') {
-              updateNodeData(id, { configId: '', model: '' });
-            } else {
-              const [cfgId, ...rest] = val.split('::');
-              updateNodeData(id, { configId: cfgId, model: rest.join('::') });
-            }
-          }}
-          className="nodrag w-full rounded border bg-background px-1.5 py-1 font-mono text-[10px]"
-        >
-          <option value="demo_sim">内置图片演示通道</option>
-          {imageConfigs.flatMap((c) =>
-            (c.image_models || []).map((m) => (
-              <option key={`${c.id}-${m}`} value={`${c.id}::${m}`}>
-                {c.display_name} · {m}
-              </option>
-            ))
-          )}
-        </select>
-      </div>
-
-      <div className="space-y-1">
-        <label className="text-[10px] text-muted-foreground">
-          画面 Prompt（留空则自动继承上游）
-        </label>
-        <textarea
-          rows={2}
-          value={data.promptOverride || ''}
-          onChange={(e) => updateNodeData(id, { promptOverride: e.target.value })}
-          placeholder="自动继承上游文本/分镜输出..."
-          className="nodrag nowheel w-full rounded border bg-background px-2 py-1 text-[11px] resize-none"
-        />
-      </div>
-
-      {data.status === 'running' && (
-        <div className="space-y-1">
-          <div className="flex justify-between text-[10px] text-indigo-700">
-            <span>异步生图渲染中...</span>
-            <span className="tabular-nums">{data.progress || 20}%</span>
+      <div
+        className={`relative w-full overflow-hidden bg-[#151519] ${getAspectStageClass(
+          aspectRatio
+        )}`}
+      >
+        {data.status === 'running' ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#191922] via-[#201f2d] to-[#151519]">
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
+              <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+            </div>
+            <div className="text-center space-y-1">
+              <div className="text-xs font-medium text-zinc-200">
+                画面渲染中 {data.progress || 20}%
+              </div>
+              <div className="h-1 w-32 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full bg-gradient-to-r from-sky-400 to-indigo-400 transition-all duration-300"
+                  style={{ width: `${data.progress || 20}%` }}
+                />
+              </div>
+            </div>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full bg-indigo-600 transition-all duration-300"
-              style={{ width: `${data.progress || 20}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {resultUrls.length > 0 && (
-        <div className="space-y-1.5">
-          {resultUrls.length > 1 && (
-            <p className="text-[10px] text-muted-foreground">
-              点击选择传入下游的首选图（当前：图 #{selectedIdx + 1}）
-            </p>
-          )}
-          <div
-            className={`grid gap-1.5 ${
-              resultUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
-            }`}
-          >
+        ) : resultUrls.length > 1 ? (
+          <div className="grid h-full w-full grid-cols-2 gap-1 bg-[#111114] p-1">
             {resultUrls.map((url, idx) => {
               const isChosen = idx === selectedIdx;
               return (
                 <button
                   key={`${id}-img-${idx}`}
                   type="button"
-                  onClick={() =>
+                  onClick={(e) => {
+                    e.stopPropagation();
                     updateNodeData(
                       id,
                       { selectedResultIndex: idx, resultUrl: url },
                       true
-                    )
-                  }
-                  className={`nodrag relative overflow-hidden rounded-lg border transition-all ${
+                    );
+                  }}
+                  className={`nodrag relative h-full w-full overflow-hidden rounded-xl border transition-all ${
                     isChosen
-                      ? 'border-indigo-600 ring-2 ring-indigo-500/30'
-                      : 'border-slate-200 opacity-80 hover:opacity-100'
+                      ? 'border-white ring-2 ring-white/40'
+                      : 'border-transparent opacity-75 hover:opacity-100'
                   }`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={url}
                     alt={`生图结果 ${idx + 1}`}
-                    className={`w-full object-cover bg-slate-950/5 ${
-                      resultUrls.length === 1 ? 'max-h-44 object-contain' : 'h-24'
-                    }`}
+                    className="h-full w-full object-cover"
                   />
-                  {resultUrls.length > 1 && isChosen && (
-                    <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-white shadow">
-                      <Check className="h-2.5 w-2.5" />
+                  {isChosen && (
+                    <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white border border-white/30">
+                      <Check className="h-3 w-3" />
                     </span>
                   )}
                 </button>
               );
             })}
           </div>
-        </div>
-      )}
-    </NodeShell>
+        ) : resultUrls.length === 1 ? (
+          <div className="group/media relative h-full w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={resultUrls[0]}
+              alt={data.label}
+              className="h-full w-full object-cover"
+            />
+            <div className="nodrag absolute bottom-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover/media:opacity-100 transition-opacity">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  archiveSingleNode(id);
+                }}
+                className="rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-black"
+              >
+                入库
+              </button>
+              <a
+                href={resultUrls[0]}
+                download
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur hover:bg-black"
+                title="下载原图"
+              >
+                <Download className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div className="relative flex h-full w-full flex-col items-center justify-center p-4">
+            <div className="relative flex items-center justify-center text-zinc-600/55">
+              <Mountain className="h-14 w-14 stroke-[1.5]" />
+              <Sun className="absolute -right-1 -top-1 h-5 w-5 fill-current stroke-[1.5]" />
+            </div>
+
+            {data.promptOverride && (
+              <p className="mt-3 max-w-[85%] line-clamp-2 text-center text-[11px] text-zinc-400">
+                {data.promptOverride}
+              </p>
+            )}
+
+            <div className="absolute bottom-2.5 left-3 flex items-center gap-1.5 text-[10px] text-zinc-500">
+              <span>{aspectRatio}</span>
+              <span>·</span>
+              <span>{data.batchCount || 1}张</span>
+              {data.model && (
+                <>
+                  <span>·</span>
+                  <span className="max-w-[130px] truncate">{data.model}</span>
+                </>
+              )}
+            </div>
+
+            {localRefList.length > 0 && (
+              <div className="absolute bottom-2.5 right-2.5 flex items-center -space-x-2">
+                {localRefList.slice(0, 3).map((url, idx) => (
+                  <div
+                    key={`${id}-ref-${idx}`}
+                    className="h-8 w-8 overflow-hidden rounded-lg border border-white/30 bg-black shadow"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`参考图 ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                ))}
+                {localRefList.length > 3 && (
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/25 bg-black/80 text-[10px] font-semibold text-zinc-200">
+                    +{localRefList.length - 3}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </StudioNodeShell>
   );
 }
 
-// 6. AI 生视频节点（严格仅绑定 video API，允许继续连线到结果展示节点）
+// 6. 纯视觉视频节点（支持双图首尾帧角标）
 export function VideoGenNode({ id, data, selected }: NodeProps<WorkflowNode>) {
-  const { apiConfigs, updateNodeData } = useCanvasActions();
-  const videoConfigs = apiConfigs.filter(
-    (c) => c.is_active && c.api_type === 'video' && (c.video_models || []).length > 0
+  const aspectRatio = data.aspectRatio || '16:9';
+  const hasResult = Boolean(data.resultUrl);
+
+  const localRefList = Array.from(
+    new Set(
+      [
+        ...(data.referenceImageUrls || []),
+        ...(data.referenceImageUrl ? [data.referenceImageUrl] : []),
+      ].filter(Boolean)
+    )
   );
-  const selectedCompound =
-    data.configId && data.model && videoConfigs.some((c) => c.id === data.configId)
-      ? `${data.configId}::${data.model}`
-      : 'demo_sim';
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-rose-50/90 text-rose-900"
+      widthClass={getFrameWidthClass(aspectRatio)}
       icon={Film}
-      hasSource={true}
-      canArchive
-      onTriggerDownstream
+      canArchive={hasResult}
     >
-      <div className="grid grid-cols-3 gap-1.5">
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">模式</label>
-          <select
-            value={data.mediaMode || 'i2v'}
-            onChange={(e) =>
-              updateNodeData(id, {
-                mediaMode: e.target.value as 't2v' | 'i2v',
-              })
-            }
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="i2v">图生视频</option>
-            <option value="t2v">文生视频</option>
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">比例</label>
-          <select
-            value={data.aspectRatio || '9:16'}
-            onChange={(e) => updateNodeData(id, { aspectRatio: e.target.value })}
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="9:16">9:16</option>
-            <option value="16:9">16:9</option>
-            <option value="1:1">1:1</option>
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-[10px] text-muted-foreground">时长</label>
-          <select
-            value={String(data.durationSec || 5)}
-            onChange={(e) =>
-              updateNodeData(id, { durationSec: Number(e.target.value) })
-            }
-            className="nodrag w-full rounded border bg-background px-1.5 py-1 text-[11px]"
-          >
-            <option value="5">5 秒</option>
-            <option value="8">8 秒</option>
-            <option value="10">10 秒</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] text-muted-foreground">
-            视频 API 专用模型
-          </label>
-          {videoConfigs.length === 0 && (
-            <Link
-              href="/settings/api?tab=video"
-              className="nodrag text-[10px] font-medium text-rose-600 hover:underline"
-            >
-              + 配置视频 API
-            </Link>
-          )}
-        </div>
-        <select
-          value={selectedCompound}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (val === 'demo_sim') {
-              updateNodeData(id, { configId: '', model: '' });
-            } else {
-              const [cfgId, ...rest] = val.split('::');
-              updateNodeData(id, { configId: cfgId, model: rest.join('::') });
-            }
-          }}
-          className="nodrag w-full rounded border bg-background px-1.5 py-1 font-mono text-[10px]"
-        >
-          <option value="demo_sim">内置视频演示通道</option>
-          {videoConfigs.flatMap((c) =>
-            (c.video_models || []).map((m) => (
-              <option key={`${c.id}-${m}`} value={`${c.id}::${m}`}>
-                {c.display_name} · {m}
-              </option>
-            ))
-          )}
-        </select>
-      </div>
-
-      <div className="space-y-1">
-        <label className="text-[10px] text-muted-foreground">
-          运镜/画面 Prompt（自动继承上游分镜 & 首帧图）
-        </label>
-        <textarea
-          rows={2}
-          value={data.promptOverride || ''}
-          onChange={(e) => updateNodeData(id, { promptOverride: e.target.value })}
-          placeholder="自动继承上游分镜与选定首帧图..."
-          className="nodrag nowheel w-full rounded border bg-background px-2 py-1 text-[11px] resize-none"
-        />
-      </div>
-
-      {data.status === 'running' && (
-        <div className="space-y-1">
-          <div className="flex justify-between text-[10px] text-rose-700">
-            <span>异步视频渲染轮询中...</span>
-            <span className="tabular-nums">{data.progress || 20}%</span>
+      <div
+        className={`relative w-full overflow-hidden bg-[#151519] ${getAspectStageClass(
+          aspectRatio
+        )}`}
+      >
+        {data.status === 'running' ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#1f1722] via-[#1b1929] to-[#141418]">
+            <Loader2 className="h-7 w-7 animate-spin text-rose-400" />
+            <div className="text-center space-y-1">
+              <div className="text-xs font-medium text-zinc-200">
+                视频生成中 {data.progress || 20}%
+              </div>
+              <div className="h-1 w-32 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-400 to-amber-400 transition-all duration-300"
+                  style={{ width: `${data.progress || 20}%` }}
+                />
+              </div>
+            </div>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full bg-rose-600 transition-all duration-300"
-              style={{ width: `${data.progress || 20}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {data.resultUrl && (
-        <div className="space-y-1.5">
-          <div className="overflow-hidden rounded-lg border bg-black/5">
+        ) : hasResult && data.resultUrl ? (
+          <div className="group/vid relative h-full w-full bg-black">
             {/\.(mp4|webm|mov)(\?|$)/i.test(data.resultUrl) ? (
-              <video src={data.resultUrl} controls className="w-full max-h-40" />
+              <video
+                src={data.resultUrl}
+                controls
+                className="nodrag h-full w-full object-cover"
+              />
             ) : (
-              /* eslint-disable-next-line @next/next/no-img-element */
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={data.resultUrl}
                 alt="视频成片预览"
-                className="w-full max-h-40 object-contain"
+                className="h-full w-full object-cover"
               />
             )}
+            <a
+              href={data.resultUrl}
+              download
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="nodrag absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white opacity-0 group-hover/vid:opacity-100 backdrop-blur transition-opacity"
+              title="下载视频"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </a>
           </div>
-          <a
-            href={data.resultUrl}
-            download
-            target="_blank"
-            rel="noopener noreferrer"
-            className="nodrag inline-flex items-center gap-1 text-[10px] text-rose-700 hover:underline"
-          >
-            <Download className="h-3 w-3" />
-            下载成片
-          </a>
-        </div>
-      )}
-    </NodeShell>
+        ) : (
+          <div className="relative flex h-full w-full flex-col items-center justify-center p-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.03] text-zinc-600/65">
+              <Film className="h-10 w-10 stroke-[1.5]" />
+            </div>
+
+            {data.promptOverride && (
+              <p className="mt-3 max-w-[85%] line-clamp-2 text-center text-[11px] text-zinc-400">
+                {data.promptOverride}
+              </p>
+            )}
+
+            <div className="absolute bottom-2.5 left-3 flex items-center gap-1.5 text-[10px] text-zinc-500">
+              <span>
+                {data.mediaMode === 'first_last_frame'
+                  ? '首尾帧视频'
+                  : data.mediaMode === 't2v'
+                    ? '文生视频'
+                    : '图生视频'}
+              </span>
+              <span>·</span>
+              <span>{aspectRatio}</span>
+              <span>·</span>
+              <span>{data.durationSec || 5}s</span>
+            </div>
+
+            {localRefList.length > 0 && (
+              <div className="absolute bottom-2.5 right-2.5 flex items-center -space-x-2">
+                {localRefList.slice(0, 2).map((url, idx) => (
+                  <div
+                    key={`${id}-vref-${idx}`}
+                    className="h-8 w-8 overflow-hidden rounded-lg border border-white/30 bg-black shadow"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={idx === 0 ? '首帧参考' : '尾帧参考'}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </StudioNodeShell>
   );
 }
 
-// 7. 结果展示节点
+// 7. 成果检视节点
 export function ResultDisplayNode({ id, data, selected }: NodeProps<WorkflowNode>) {
   const url = data.resultUrl || '';
   const text = data.outputText || '';
   const isVideo = /\.(mp4|webm|mov)(\?|$)/i.test(url);
 
   return (
-    <NodeShell
+    <StudioNodeShell
       id={id}
       data={data}
       selected={selected}
-      headerClass="bg-cyan-50/90 text-cyan-900"
+      widthClass="w-[350px]"
       icon={Eye}
       canArchive={Boolean(url || text)}
-      hasSource={true}
     >
       {!url && !text ? (
-        <div className="rounded-lg border border-dashed py-6 text-center text-[11px] text-muted-foreground">
-          连接上游生图 / 生视频 / LLM 节点并运行，即可在此汇总展示与下载成果
+        <div className="flex min-h-[180px] flex-col items-center justify-center p-6 text-center text-xs text-zinc-500">
+          <Eye className="mb-2 h-7 w-7 text-zinc-600" />
+          连接上游节点并运行，在此汇总检视与下载最终成片
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 p-3">
           {url && (
-            <div className="overflow-hidden rounded-lg border bg-slate-950/5">
+            <div className="overflow-hidden rounded-xl bg-black">
               {isVideo ? (
-                <video src={url} controls className="w-full max-h-48" />
+                <video
+                  src={url}
+                  controls
+                  className="nodrag max-h-56 w-full object-contain"
+                />
               ) : (
-                /* eslint-disable-next-line @next/next/no-img-element */
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={url}
                   alt="最终成果预览"
-                  className="w-full max-h-48 object-contain"
+                  className="max-h-56 w-full object-contain"
                 />
               )}
             </div>
           )}
           {text && (
-            <div className="nowheel max-h-28 overflow-y-auto rounded-md border bg-muted/30 p-2 text-[11px] whitespace-pre-wrap leading-relaxed">
+            <div className="nowheel max-h-32 overflow-y-auto rounded-xl bg-white/[0.04] p-2.5 text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
               {text}
             </div>
           )}
-          <div className="flex items-center gap-2 pt-0.5">
-            {url && (
-              <a
-                href={url}
-                download
-                target="_blank"
-                rel="noopener noreferrer"
-                className="nodrag inline-flex items-center gap-1 rounded-md border bg-white px-2 py-1 text-[10px] font-medium hover:bg-slate-50"
-              >
-                <Download className="h-3 w-3" />
-                下载文件
-              </a>
-            )}
-            {text && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await copyToClipboard(text);
-                  toast.success('已复制成果文案');
-                }}
-                className="nodrag inline-flex items-center gap-1 rounded-md border bg-white px-2 py-1 text-[10px] font-medium hover:bg-slate-50"
-              >
-                <Copy className="h-3 w-3" />
-                复制内容
-              </button>
-            )}
-          </div>
         </div>
       )}
-    </NodeShell>
+    </StudioNodeShell>
   );
 }

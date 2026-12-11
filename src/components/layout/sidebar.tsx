@@ -14,14 +14,18 @@ import {
   KeyRound,
   MessageSquareText,
   Mic2,
+  Moon,
   Package,
   PenTool,
   Sparkles,
+  Sun,
+  UserCog,
   Workflow,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
+import { useTheme } from '@/components/providers/theme-provider';
 
 interface NavItem {
   label: string;
@@ -45,7 +49,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { label: '作品 / 生成历史', href: '/history', icon: History },
       { label: '云端素材库', href: '/assets', icon: FolderKanban },
-      { label: '产品库底座', href: '/products', icon: Package },
+      { label: '产品库', href: '/products', icon: Package },
     ],
   },
   {
@@ -53,7 +57,14 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { label: 'AI 对话', href: '/chat', icon: MessageSquareText },
       { label: '爆款文案', href: '/copywriting', icon: PenTool },
-      { label: '主播话术 & 提词器', href: '/live-script', icon: Mic2 },
+      { label: '主播话术', href: '/live-script', icon: Mic2 },
+    ],
+  },
+  {
+    title: '系统与设置',
+    items: [
+      { label: 'API 统一管理', href: '/settings/api', icon: KeyRound },
+      { label: '个人设置', href: '/settings/profile', icon: UserCog },
     ],
   },
 ];
@@ -67,6 +78,7 @@ const COLLAPSE_STORAGE_KEY = 'ai_studio_sidebar_collapsed';
 
 export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -86,7 +98,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   };
 
   const renderContent = (isCollapsed: boolean) => {
-    const isApiActive = pathname.startsWith('/settings/api');
+    const isDark = resolvedTheme === 'dark';
 
     return (
       <div className="flex h-full flex-col bg-card border-r select-none">
@@ -135,7 +147,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           </button>
         </div>
 
-        {/* 中间主导航菜单 */}
+        {/* 中间主导航菜单（含已上移的 API 统一管理 & 个人设置） */}
         <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
           {NAV_GROUPS.map((group) => (
             <div key={group.title} className="space-y-1">
@@ -188,28 +200,33 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           ))}
         </nav>
 
-        {/* 底部固定系统设置与 API 入口 */}
-        <div className="border-t p-2.5 space-y-1">
-          <Link
-            href="/settings/api"
-            onClick={onCloseMobile}
-            title={isCollapsed ? 'API 管理中心' : undefined}
+        {/* 底部外观模式快速切换 */}
+        <div className="border-t p-2.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={isDark ? '切换为浅色模式' : '切换为深色模式'}
             className={cn(
-              'flex items-center rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
-              isCollapsed ? 'justify-center' : 'gap-2.5',
-              isApiActive
-                ? 'bg-primary/10 text-primary'
-                : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+              'flex w-full items-center rounded-lg px-2.5 py-2 text-sm font-medium text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
+              isCollapsed ? 'justify-center' : 'justify-between'
             )}
           >
-            <KeyRound
-              className={cn(
-                'h-4 w-4 shrink-0',
-                isApiActive ? 'text-primary' : 'text-muted-foreground'
+            <span className="flex items-center gap-2.5">
+              {isDark ? (
+                <Sun className="h-4 w-4 shrink-0 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 shrink-0 text-indigo-500" />
               )}
-            />
-            {!isCollapsed && <span>API 管理（图/视频独立）</span>}
-          </Link>
+              {!isCollapsed && (
+                <span>{isDark ? '切换浅色模式' : '切换深色模式'}</span>
+              )}
+            </span>
+            {!isCollapsed && (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {isDark ? '深色' : '浅色'}
+              </span>
+            )}
+          </button>
         </div>
       </div>
     );

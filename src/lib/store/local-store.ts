@@ -1,5 +1,5 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CANVAS_TEMPLATES } from '@/lib/canvas-templates';
 import type {
   ApiCategory,
@@ -69,14 +69,28 @@ export interface LocalStoreData {
   chat_messages: ChatMessage[];
   media_tasks: MediaTask[];
   canvas_workflows: CanvasWorkflow[];
+  user_profile?: {
+    displayName?: string;
+    avatarUrl?: string;
+    bio?: string;
+  };
 }
 
 export const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
 export const DEMO_USER_EMAIL = 'demo@local.workspace';
 export const DEFAULT_WORKSPACE_ID = '10000000-0000-4000-8000-000000000001';
 
-const STORE_DIR = path.join(process.cwd(), '.local-data');
-const STORE_PATH = path.join(STORE_DIR, 'store.json');
+function getStoreDir(): string {
+  const appDataDir = process.env.APP_DATA_DIR?.trim();
+  if (appDataDir) {
+    return path.join(appDataDir, 'local-data');
+  }
+  return path.join(process.cwd(), '.local-data');
+}
+
+function getStorePath(): string {
+  return path.join(getStoreDir(), 'store.json');
+}
 
 function createInitialStore(): LocalStoreData {
   const now = new Date().toISOString();
@@ -184,16 +198,21 @@ function createInitialStore(): LocalStoreData {
 }
 
 export function readLocalStore(): LocalStoreData {
+  if (typeof fs?.existsSync !== 'function') {
+    return createInitialStore();
+  }
+  const storeDir = getStoreDir();
+  const storePath = getStorePath();
   try {
-    if (!fs.existsSync(STORE_DIR)) {
-      fs.mkdirSync(STORE_DIR, { recursive: true });
+    if (!fs.existsSync(storeDir)) {
+      fs.mkdirSync(storeDir, { recursive: true });
     }
-    if (!fs.existsSync(STORE_PATH)) {
+    if (!fs.existsSync(storePath)) {
       const initial = createInitialStore();
-      fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+      fs.writeFileSync(storePath, JSON.stringify(initial, null, 2), 'utf8');
       return initial;
     }
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    const raw = fs.readFileSync(storePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
     const fallback = createInitialStore();
     return {
@@ -211,6 +230,7 @@ export function readLocalStore(): LocalStoreData {
       canvas_workflows: parsed.canvas_workflows?.length
         ? parsed.canvas_workflows
         : fallback.canvas_workflows,
+      user_profile: parsed.user_profile,
     };
   } catch {
     return createInitialStore();
@@ -218,10 +238,15 @@ export function readLocalStore(): LocalStoreData {
 }
 
 export function writeLocalStore(data: LocalStoreData): void {
-  if (!fs.existsSync(STORE_DIR)) {
-    fs.mkdirSync(STORE_DIR, { recursive: true });
+  if (typeof fs?.existsSync !== 'function' || typeof fs?.writeFileSync !== 'function') {
+    return;
   }
-  fs.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), 'utf8');
+  const storeDir = getStoreDir();
+  const storePath = getStorePath();
+  if (!fs.existsSync(storeDir)) {
+    fs.mkdirSync(storeDir, { recursive: true });
+  }
+  fs.writeFileSync(storePath, JSON.stringify(data, null, 2), 'utf8');
 }
 
 export type {

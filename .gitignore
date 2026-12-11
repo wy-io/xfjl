@@ -34,3 +34,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# electron desktop build
+/dist-electron/
+/build-resources/standalone/
+/dist/
+.vinext/
+.cloudflare/

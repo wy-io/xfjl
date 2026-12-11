@@ -2,7 +2,7 @@ export async function uploadFileToCloud(
   file: File,
   workspaceId: string,
   folder = 'assets'
-): Promise<{ url: string; storage: 'r2' | 'local' }> {
+): Promise<{ url: string; storage: 'r2' | 'supabase' | 'local' }> {
   // 1. Request presigned URL from /api/upload
   const presignRes = await fetch('/api/upload', {
     method: 'POST',
@@ -18,20 +18,27 @@ export async function uploadFileToCloud(
 
   if (presignRes.ok) {
     const presignData = await presignRes.json();
-    if (presignData.mode === 'r2' && presignData.uploadUrl) {
+    if (
+      (presignData.mode === 'r2' || presignData.mode === 'supabase') &&
+      presignData.uploadUrl
+    ) {
       try {
+        const putHeaders: Record<string, string> = {
+          'Content-Type': file.type || 'application/octet-stream',
+        };
+        if (presignData.mode === 'supabase') {
+          putHeaders['x-upsert'] = 'true';
+        }
         const putRes = await fetch(presignData.uploadUrl, {
           method: 'PUT',
-          headers: {
-            'Content-Type': file.type || 'application/octet-stream',
-          },
+          headers: putHeaders,
           body: file,
         });
         if (putRes.ok) {
-          return { url: presignData.publicUrl, storage: 'r2' };
+          return { url: presignData.publicUrl, storage: presignData.mode };
         }
       } catch {
-        // Fallback to server-side multipart proxy if browser CORS isn't configured on R2 bucket
+        // Fallback to server-side multipart proxy if browser CORS blocks direct PUT
       }
     }
   }

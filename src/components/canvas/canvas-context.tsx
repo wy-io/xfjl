@@ -9,6 +9,7 @@ import type {
 } from '@/lib/types';
 
 export interface CanvasActionsContextValue {
+  workspaceId: string;
   products: Product[];
   assets: Asset[];
   apiConfigs: ApiConfigPublic[];
@@ -24,6 +25,14 @@ export interface CanvasActionsContextValue {
   duplicateNode: (nodeId: string) => void;
   openQuickAddFromNode: (nodeId: string) => void;
   archiveSingleNode: (nodeId: string) => Promise<void>;
+  fanOutStoryboardShots: (nodeId: string) => void;
+  connectNodes: (
+    sourceId: string,
+    targetId: string,
+    sourceHandle?: string | null,
+    targetHandle?: string | null
+  ) => void;
+  disconnectNodes: (sourceId: string, targetId: string) => void;
 }
 
 const CanvasActionsContext = createContext<CanvasActionsContextValue | undefined>(
