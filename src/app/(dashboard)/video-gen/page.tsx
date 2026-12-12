@@ -427,7 +427,7 @@ function VideoGenContent() {
             {workMode === 'generate' && (
               <>
                 {/* Mode Switch */}
-                <div className="grid grid-cols-3 rounded-lg bg-slate-100 p-1 gap-0.5">
+                <div className="grid grid-cols-3 rounded-lg bg-muted p-1 gap-0.5">
                   {(
                     [
                       { id: 't2v', label: '文生视频' },
@@ -441,8 +441,8 @@ function VideoGenContent() {
                       onClick={() => setMode(item.id)}
                       className={`rounded-md py-1.5 text-xs font-medium transition-all ${
                         mode === item.id
-                          ? 'bg-white text-violet-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-background text-violet-600 dark:text-violet-300 shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       {item.label}
@@ -465,7 +465,7 @@ function VideoGenContent() {
                   </div>
 
                   {videoApiConfigs.length === 0 && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 leading-relaxed">
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/15 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
                       尚未配置专用「视频 API」。可先使用演示模拟模式体验流程，或
                       <Link href="/settings/api?tab=video" className="underline font-semibold ml-1">
                         前往添加视频 API
@@ -547,7 +547,7 @@ function VideoGenContent() {
                         onChange={(e) => handleUploadFrame('first', e)}
                       />
                       {firstFrameUrl ? (
-                        <div className="relative overflow-hidden rounded-lg border bg-slate-50">
+                        <div className="relative overflow-hidden rounded-lg border bg-muted/40">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={firstFrameUrl}
@@ -569,7 +569,7 @@ function VideoGenContent() {
                           type="button"
                           disabled={uploadingSlot === 'first'}
                           onClick={() => firstFrameRef.current?.click()}
-                          className="flex h-24 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/50 text-xs text-muted-foreground hover:border-violet-400 hover:text-violet-600"
+                          className="flex h-24 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/40 text-xs text-muted-foreground hover:border-violet-400 hover:text-violet-500 dark:hover:text-violet-300"
                         >
                           {uploadingSlot === 'first' ? (
                             <Loader2 className="h-4 w-4 animate-spin mb-1" />
@@ -604,7 +604,7 @@ function VideoGenContent() {
                           onChange={(e) => handleUploadFrame('end', e)}
                         />
                         {endFrameUrl ? (
-                          <div className="relative overflow-hidden rounded-lg border bg-slate-50">
+                          <div className="relative overflow-hidden rounded-lg border bg-muted/40">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={endFrameUrl}
@@ -626,7 +626,7 @@ function VideoGenContent() {
                             type="button"
                             disabled={uploadingSlot === 'end'}
                             onClick={() => endFrameRef.current?.click()}
-                            className="flex h-24 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/50 text-xs text-muted-foreground hover:border-violet-400 hover:text-violet-600"
+                            className="flex h-24 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/40 text-xs text-muted-foreground hover:border-violet-400 hover:text-violet-500 dark:hover:text-violet-300"
                           >
                             {uploadingSlot === 'end' ? (
                               <Loader2 className="h-4 w-4 animate-spin mb-1" />
@@ -668,8 +668,8 @@ function VideoGenContent() {
                     onClick={() => setAspectRatio(r.value)}
                     className={`rounded-md border py-1.5 text-xs font-medium tabular-nums transition-colors ${
                       aspectRatio === r.value
-                        ? 'border-violet-600 bg-violet-50 text-violet-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        ? 'border-violet-600 bg-violet-50 text-violet-700 dark:border-violet-500 dark:bg-violet-500/20 dark:text-violet-300'
+                        : 'border-border bg-background text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground'
                     }`}
                   >
                     {r.value}
@@ -693,7 +693,7 @@ function VideoGenContent() {
                           className={`h-9 rounded-md border text-xs font-semibold tabular-nums transition-colors ${
                             durationSec === sec
                               ? 'border-violet-600 bg-violet-600 text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                              : 'border-border bg-background text-foreground/80 hover:border-muted-foreground/40'
                           }`}
                         >
                           {sec}s
@@ -854,7 +854,7 @@ function VideoGenContent() {
                   <CardContent className="p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <Badge className="bg-violet-100 text-violet-800 hover:bg-violet-100">
+                        <Badge className="bg-violet-100 text-violet-800 hover:bg-violet-100 dark:bg-violet-500/20 dark:text-violet-300 dark:hover:bg-violet-500/25">
                           分镜 #{shot.shot_number}
                         </Badge>
                         <span className="text-sm font-semibold">{shot.shot_type}</span>
@@ -888,8 +888,8 @@ function VideoGenContent() {
                         </Button>
                       </div>
                     </div>
-                    <p className="text-xs text-slate-700">{shot.visual_zh}</p>
-                    <div className="rounded-lg bg-slate-50 border p-2.5 text-xs font-mono text-slate-600">
+                    <p className="text-xs text-foreground/85">{shot.visual_zh}</p>
+                    <div className="rounded-lg bg-muted/50 border p-2.5 text-xs font-mono text-muted-foreground">
                       {shot.prompt_en}
                     </div>
                     <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
@@ -908,7 +908,7 @@ function VideoGenContent() {
             </div>
           ) : tasks.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed bg-card/60 py-20 text-center px-6">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-50 text-violet-600 mb-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300 mb-4">
                 <Film className="h-7 w-7" />
               </div>
               <h2 className="text-base font-semibold">开启你的第一个 AI 视频生成任务</h2>
@@ -934,13 +934,13 @@ function VideoGenContent() {
                             {task.aspect_ratio} · {task.duration_sec || 5}s · {task.resolution || '720p'}
                           </Badge>
                           {isRunning && (
-                            <Badge className="bg-violet-100 text-violet-700 hover:bg-violet-100 text-[10px] gap-1">
+                            <Badge className="bg-violet-100 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/20 dark:text-violet-300 dark:hover:bg-violet-500/25 text-[10px] gap-1">
                               <Loader2 className="h-2.5 w-2.5 animate-spin" />
                               {task.status === 'pending' ? '排队中' : `渲染中 ${task.progress}%`}
                             </Badge>
                           )}
                           {task.status === 'succeeded' && (
-                            <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 text-[10px] gap-1">
+                            <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/25 text-[10px] gap-1">
                               <CheckCircle2 className="h-2.5 w-2.5" />
                               已完成
                             </Badge>
@@ -955,7 +955,7 @@ function VideoGenContent() {
                             {formatDateTime(task.created_at)}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-700 line-clamp-2">{task.prompt}</p>
+                        <p className="text-xs text-foreground/85 line-clamp-2">{task.prompt}</p>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -998,7 +998,7 @@ function VideoGenContent() {
                     )}
 
                     {isFailed && (
-                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/15 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                         {task.error_message || '视频供应商返回错误，请检查视频 API 配置与模型名称'}
                       </div>
                     )}
@@ -1093,7 +1093,7 @@ function VideoGenContent() {
           </DialogHeader>
           {detailTask && (
             <div className="space-y-2.5 text-xs">
-              <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 border">
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-3 border">
                 <div>
                   <span className="text-muted-foreground">供应商：</span>
                   <span className="font-medium">{detailTask.provider_name || '默认'}</span>
@@ -1123,12 +1123,12 @@ function VideoGenContent() {
               </div>
               <div>
                 <p className="text-muted-foreground mb-1">完整 Prompt：</p>
-                <p className="rounded-lg border p-2.5 bg-white whitespace-pre-wrap">
+                <p className="rounded-lg border p-2.5 bg-background whitespace-pre-wrap">
                   {detailTask.prompt}
                 </p>
               </div>
               {detailTask.error_message && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-700">
+                <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/15 p-2.5 text-rose-700 dark:text-rose-300">
                   错误信息：{detailTask.error_message}
                 </div>
               )}

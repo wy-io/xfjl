@@ -365,14 +365,14 @@ function ImageGenContent() {
         <Card className="lg:col-span-4 lg:sticky lg:top-4">
           <CardContent className="p-5 space-y-4">
             {/* Mode Switch */}
-            <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+            <div className="grid grid-cols-2 rounded-lg bg-muted p-1">
               <button
                 type="button"
                 onClick={() => setMode('t2i')}
                 className={`rounded-md py-1.5 text-xs font-medium transition-all ${
                   mode === 't2i'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-background text-indigo-600 dark:text-indigo-300 shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 文生图 (Text → Image)
@@ -382,8 +382,8 @@ function ImageGenContent() {
                 onClick={() => setMode('i2i')}
                 className={`rounded-md py-1.5 text-xs font-medium transition-all ${
                   mode === 'i2i'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-background text-indigo-600 dark:text-indigo-300 shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 图生图 (Image → Image)
@@ -405,7 +405,7 @@ function ImageGenContent() {
               </div>
 
               {imageApiConfigs.length === 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 leading-relaxed">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/15 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
                   尚未配置专用「图片 API」。当前可使用演示模拟模式预览效果，或
                   <Link href="/settings/api?tab=image" className="underline font-semibold ml-1">
                     前往添加图片 API
@@ -484,7 +484,7 @@ function ImageGenContent() {
                   onChange={handleUploadReference}
                 />
                 {referenceImageUrl ? (
-                  <div className="relative overflow-hidden rounded-lg border bg-slate-50">
+                  <div className="relative overflow-hidden rounded-lg border bg-muted/40">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={referenceImageUrl}
@@ -517,7 +517,7 @@ function ImageGenContent() {
                     type="button"
                     disabled={uploadingRef}
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex h-28 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/50 text-xs text-muted-foreground hover:border-indigo-400 hover:text-indigo-600 transition-colors"
+                    className="flex h-28 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/40 text-xs text-muted-foreground hover:border-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 transition-colors"
                   >
                     {uploadingRef ? (
                       <Loader2 className="h-5 w-5 animate-spin mb-1" />
@@ -563,8 +563,8 @@ function ImageGenContent() {
                     }}
                     className={`rounded-md border py-1.5 text-xs font-medium tabular-nums transition-colors ${
                       aspectRatio === r.value
-                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-500/20 dark:text-indigo-300'
+                        : 'border-border bg-background text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground'
                     }`}
                   >
                     {r.value}
@@ -601,7 +601,7 @@ function ImageGenContent() {
                       className={`h-9 rounded-md border text-xs font-semibold tabular-nums transition-colors ${
                         batchCount === n
                           ? 'border-indigo-600 bg-indigo-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                          : 'border-border bg-background text-foreground/80 hover:border-muted-foreground/40'
                       }`}
                     >
                       {n}
@@ -675,7 +675,7 @@ function ImageGenContent() {
             </div>
           ) : tasks.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed bg-card/60 py-20 text-center px-6">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 mb-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300 mb-4">
                 <ImageIcon className="h-7 w-7" />
               </div>
               <h2 className="text-base font-semibold">开始你的第一组 AI 图片创作</h2>
@@ -701,13 +701,13 @@ function ImageGenContent() {
                             {task.aspect_ratio} {task.resolution ? `· ${task.resolution}` : ''}
                           </Badge>
                           {isRunning && (
-                            <Badge className="bg-indigo-100 text-indigo-700 hover:bg-indigo-100 text-[10px] gap-1">
+                            <Badge className="bg-indigo-100 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-300 dark:hover:bg-indigo-500/25 text-[10px] gap-1">
                               <Loader2 className="h-2.5 w-2.5 animate-spin" />
                               渲染中 {task.progress}%
                             </Badge>
                           )}
                           {task.status === 'succeeded' && (
-                            <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 text-[10px] gap-1">
+                            <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/25 text-[10px] gap-1">
                               <CheckCircle2 className="h-2.5 w-2.5" />
                               已完成
                             </Badge>
@@ -722,7 +722,7 @@ function ImageGenContent() {
                             {formatDateTime(task.created_at)}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-700 line-clamp-2">{task.prompt}</p>
+                        <p className="text-xs text-foreground/85 line-clamp-2">{task.prompt}</p>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -769,7 +769,7 @@ function ImageGenContent() {
                     )}
 
                     {isFailed && (
-                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/15 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                         {task.error_message || '生图供应商返回异常，请检查图片 API 余额与模型名称'}
                       </div>
                     )}
@@ -786,7 +786,7 @@ function ImageGenContent() {
                         {task.result_urls.map((url, idx) => (
                           <div
                             key={`${task.id}-${idx}`}
-                            className="group relative overflow-hidden rounded-xl border bg-slate-50"
+                            className="group relative overflow-hidden rounded-xl border bg-muted/40"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img

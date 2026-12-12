@@ -91,7 +91,7 @@ function HighlightedPreview({
     nodes.push(
       <mark
         key={`m-${idx}`}
-        className="rounded bg-rose-100 px-1 py-0.5 font-semibold text-rose-700 underline decoration-rose-500 decoration-wavy"
+        className="rounded bg-rose-100 dark:bg-rose-500/25 px-1 py-0.5 font-semibold text-rose-700 dark:text-rose-200 underline decoration-rose-500 decoration-wavy"
         title={`${m.category} · 建议替换为「${m.suggestion}」`}
       >
         {text.slice(m.index, m.index + m.length)}
@@ -104,7 +104,7 @@ function HighlightedPreview({
   }
 
   return (
-    <div className="rounded-md border border-rose-200 bg-rose-50/40 p-2.5 text-xs leading-relaxed whitespace-pre-wrap">
+    <div className="rounded-md border border-rose-200 bg-rose-50/40 dark:border-rose-500/30 dark:bg-rose-500/10 p-2.5 text-xs leading-relaxed whitespace-pre-wrap">
       {nodes}
     </div>
   );
@@ -460,7 +460,7 @@ function LiveScriptWorkbench() {
                         text.trim() && (
                           <Badge
                             variant="outline"
-                            className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]"
+                            className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 text-[11px]"
                           >
                             合规通过
                           </Badge>
@@ -510,7 +510,7 @@ function LiveScriptWorkbench() {
 
                   {matches.length > 0 && (
                     <div className="space-y-1">
-                      <div className="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                      <div className="text-[11px] font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1">
                         <AlertTriangle className="h-3 w-3" />
                         违禁词标红实时预览（鼠标悬停查看替换建议）：
                       </div>
@@ -539,12 +539,12 @@ function LiveScriptWorkbench() {
             </CardHeader>
             <CardContent className="space-y-4">
               {allHits.length === 0 ? (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 text-center space-y-1.5">
-                  <CheckCircle2 className="h-6 w-6 mx-auto text-emerald-600" />
-                  <div className="text-sm font-medium text-emerald-800">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-500/10 p-4 text-center space-y-1.5">
+                  <CheckCircle2 className="h-6 w-6 mx-auto text-emerald-600 dark:text-emerald-400" />
+                  <div className="text-sm font-medium text-emerald-800 dark:text-emerald-200">
                     暂未检测到高风险违禁词
                   </div>
-                  <p className="text-xs text-emerald-700/80">
+                  <p className="text-xs text-emerald-700/80 dark:text-emerald-300/80">
                     已实时比对广告法极限词库、产品专属词与你的自定义敏感词。
                   </p>
                 </div>
@@ -564,10 +564,10 @@ function LiveScriptWorkbench() {
                     {allHits.map((hit, idx) => (
                       <div
                         key={`${hit.word}-${hit.index}-${idx}`}
-                        className="rounded-lg border border-rose-200 bg-rose-50/40 p-2.5 text-xs space-y-1"
+                        className="rounded-lg border border-rose-200 bg-rose-50/40 dark:border-rose-500/30 dark:bg-rose-500/10 p-2.5 text-xs space-y-1"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-rose-700">
+                          <span className="font-bold text-rose-700 dark:text-rose-300">
                             「{hit.word}」
                           </span>
                           <Badge variant="outline" className="text-[10px]">
@@ -576,7 +576,7 @@ function LiveScriptWorkbench() {
                         </div>
                         <div className="text-muted-foreground">
                           建议替换为：
-                          <span className="font-medium text-emerald-700">
+                          <span className="font-medium text-emerald-700 dark:text-emerald-400">
                             {hit.suggestion}
                           </span>
                         </div>

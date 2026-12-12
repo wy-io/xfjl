@@ -66,7 +66,7 @@ function LoginForm() {
           </CardDescription>
           {!configured && (
             <div className="pt-1">
-              <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 gap-1">
+              <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 gap-1">
                 <HardDrive className="h-3 w-3" />
                 未检测到 Supabase 密钥 · 支持免配置本地体验
               </Badge>

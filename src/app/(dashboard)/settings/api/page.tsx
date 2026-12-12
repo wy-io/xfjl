@@ -93,8 +93,8 @@ const TAB_META: Record<
     emptyTitle: '尚未配置任何图片 API',
     emptyHint: '添加硅基流动 FLUX、即梦、OpenAI Images 等生图接口后即可在图片生成与画布中调用',
     icon: ImageIcon,
-    accentClass: 'text-indigo-600 bg-indigo-50 border-indigo-200',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    accentClass: 'text-indigo-600 bg-indigo-50 border-indigo-200 dark:text-indigo-300 dark:bg-indigo-500/15 dark:border-indigo-500/30',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
     presets: IMAGE_PROVIDER_PRESETS,
   },
   video: {
@@ -103,8 +103,8 @@ const TAB_META: Record<
     emptyTitle: '尚未配置任何视频 API',
     emptyHint: '添加可灵、硅基流动 Wan/CogVideoX、即梦视频等异步视频接口后即可调用',
     icon: Film,
-    accentClass: 'text-violet-600 bg-violet-50 border-violet-200',
-    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
+    accentClass: 'text-violet-600 bg-violet-50 border-violet-200 dark:text-violet-300 dark:bg-violet-500/15 dark:border-violet-500/30',
+    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30',
     presets: VIDEO_PROVIDER_PRESETS,
   },
   text: {
@@ -113,8 +113,8 @@ const TAB_META: Record<
     emptyTitle: '尚未配置任何文本大模型 API',
     emptyHint: '添加 DeepSeek、Kimi、Qwen、OpenAI 等对话模型后即可开启流式文案创作',
     icon: MessageSquare,
-    accentClass: 'text-emerald-600 bg-emerald-50 border-emerald-200',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    accentClass: 'text-emerald-600 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-500/15 dark:border-emerald-500/30',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
     presets: TEXT_PROVIDER_PRESETS,
   },
 };
@@ -709,10 +709,10 @@ function ApiSettingsContent() {
       </div>
 
       {/* Security Notice */}
-      <div className="flex items-start gap-3 rounded-xl border border-indigo-200/70 bg-indigo-50/50 px-4 py-3 text-sm text-indigo-950">
-        <ShieldCheck className="h-5 w-5 text-indigo-600 shrink-0 mt-0.5" />
-        <div className="text-xs leading-relaxed text-indigo-900/90">
-          <span className="font-semibold text-indigo-950">安全与强隔离机制：</span>
+      <div className="flex items-start gap-3 rounded-xl border border-indigo-200/70 bg-indigo-50/50 dark:border-indigo-500/30 dark:bg-indigo-500/10 px-4 py-3 text-sm text-indigo-950 dark:text-indigo-100">
+        <ShieldCheck className="h-5 w-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+        <div className="text-xs leading-relaxed text-indigo-900/90 dark:text-indigo-200/90">
+          <span className="font-semibold text-indigo-950 dark:text-indigo-100">安全与强隔离机制：</span>
           所有 API Key 仅在服务端加密落盘，前端列表仅展示脱敏后四位。图片生成仅允许调用「图片 API」，视频生成仅允许调用「视频 API」，文本创作仅允许调用「文本 API」，不会发生静默切换。
         </div>
       </div>
@@ -723,22 +723,22 @@ function ApiSettingsContent() {
         onValueChange={(v) => setActiveTab(v as ApiCategory)}
         className="space-y-5"
       >
-        <TabsList className="grid w-full max-w-xl grid-cols-3 h-11 p-1 bg-slate-100">
-          <TabsTrigger value="image" className="gap-1.5 text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-indigo-700">
+        <TabsList className="grid w-full max-w-xl grid-cols-3 h-11 p-1 bg-muted">
+          <TabsTrigger value="image" className="gap-1.5 text-xs sm:text-sm data-[state=active]:bg-background data-[state=active]:text-indigo-600 dark:data-[state=active]:text-indigo-300">
             <ImageIcon className="h-4 w-4" />
             图片 API
             <Badge variant="secondary" className="ml-0.5 h-5 px-1.5 text-[10px] tabular-nums">
               {counts.image}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="video" className="gap-1.5 text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-violet-700">
+          <TabsTrigger value="video" className="gap-1.5 text-xs sm:text-sm data-[state=active]:bg-background data-[state=active]:text-violet-600 dark:data-[state=active]:text-violet-300">
             <Film className="h-4 w-4" />
             视频 API
             <Badge variant="secondary" className="ml-0.5 h-5 px-1.5 text-[10px] tabular-nums">
               {counts.video}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="text" className="gap-1.5 text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-emerald-700">
+          <TabsTrigger value="text" className="gap-1.5 text-xs sm:text-sm data-[state=active]:bg-background data-[state=active]:text-emerald-600 dark:data-[state=active]:text-emerald-300">
             <MessageSquare className="h-4 w-4" />
             文本 / LLM API
             <Badge variant="secondary" className="ml-0.5 h-5 px-1.5 text-[10px] tabular-nums">
@@ -842,8 +842,8 @@ function ApiSettingsContent() {
                     key={cfg.id}
                     className={`rounded-xl border p-4 transition-all ${
                       cfg.is_active
-                        ? 'bg-card hover:border-slate-300'
-                        : 'bg-slate-50/70 opacity-75'
+                        ? 'bg-card hover:border-muted-foreground/30'
+                        : 'bg-muted/40 opacity-75'
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -851,7 +851,7 @@ function ApiSettingsContent() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-sm">{cfg.display_name}</span>
                           {cfg.is_default && (
-                            <Badge className="bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-100 text-[10px] gap-1">
+                            <Badge className="bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 dark:hover:bg-amber-500/20 text-[10px] gap-1">
                               <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
                               默认首选
                             </Badge>
@@ -873,13 +873,13 @@ function ApiSettingsContent() {
                             )}
                           </Badge>
                           {lastStatus === 'ok' && (
-                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 gap-1">
+                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 gap-1">
                               <CheckCircle2 className="h-2.5 w-2.5" />
                               已连通 {lastLatency ? `${lastLatency}ms` : ''}
                             </Badge>
                           )}
                           {lastStatus === 'error' && (
-                            <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 gap-1">
+                            <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 gap-1">
                               <XCircle className="h-2.5 w-2.5" />
                               连接异常
                             </Badge>
@@ -926,7 +926,9 @@ function ApiSettingsContent() {
                         {lastMsg && (
                           <p
                             className={`text-xs pt-0.5 ${
-                              lastStatus === 'error' ? 'text-rose-600' : 'text-emerald-700'
+                              lastStatus === 'error'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
                             }`}
                           >
                             {lastMsg}
@@ -984,7 +986,7 @@ function ApiSettingsContent() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-8 w-8 p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                          className="h-8 w-8 p-0 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:text-rose-300 dark:hover:bg-rose-500/15"
                           title="删除配置"
                           onClick={() => setDeleteTarget(cfg)}
                         >
@@ -1018,7 +1020,7 @@ function ApiSettingsContent() {
                 return (
                   <div
                     key={scene.key}
-                    className="rounded-lg border bg-slate-50/50 p-3.5 space-y-2.5"
+                    className="rounded-lg border bg-muted/40 p-3.5 space-y-2.5"
                   >
                     <div>
                       <p className="text-sm font-medium">{scene.title}</p>
@@ -1028,7 +1030,7 @@ function ApiSettingsContent() {
                       value={current?.configId || 'none'}
                       onValueChange={(val) => handleRoutingChange(scene.key, val)}
                     >
-                      <SelectTrigger className="h-8 bg-white text-xs">
+                      <SelectTrigger className="h-8 bg-background text-xs">
                         <SelectValue placeholder="跟随默认文本 API" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1045,7 +1047,7 @@ function ApiSettingsContent() {
                         value={current?.model || currentCfg.models[0]}
                         onValueChange={(m) => handleRoutingChange(scene.key, currentCfg.id, m)}
                       >
-                        <SelectTrigger className="h-8 bg-white text-xs font-mono">
+                        <SelectTrigger className="h-8 bg-background text-xs font-mono">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1205,37 +1207,37 @@ function ApiSettingsContent() {
 
             {/* Category-Specific Endpoint Fields */}
             {formApiType === 'image' && (
-              <div className="rounded-lg border bg-indigo-50/40 p-3 space-y-1.5">
-                <Label className="text-xs text-indigo-900">图片生成接口路径（可选）</Label>
+              <div className="rounded-lg border border-indigo-200/70 bg-indigo-50/40 dark:border-indigo-500/30 dark:bg-indigo-500/10 p-3 space-y-1.5">
+                <Label className="text-xs text-indigo-900 dark:text-indigo-200">图片生成接口路径（可选）</Label>
                 <Input
                   value={imageEndpointPath}
                   onChange={(e) => setImageEndpointPath(e.target.value)}
                   placeholder="/images/generations"
-                  className="bg-white font-mono text-xs h-8"
+                  className="bg-background font-mono text-xs h-8"
                 />
               </div>
             )}
 
             {formApiType === 'video' && (
-              <div className="rounded-lg border bg-violet-50/40 p-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-violet-200/70 bg-violet-50/40 dark:border-violet-500/30 dark:bg-violet-500/10 p-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label className="text-xs text-violet-900">任务提交路径</Label>
+                  <Label className="text-xs text-violet-900 dark:text-violet-200">任务提交路径</Label>
                   <Input
                     value={videoSubmitPath}
                     onChange={(e) => setVideoSubmitPath(e.target.value)}
                     placeholder="/video/submit"
-                    className="bg-white font-mono text-xs h-8"
+                    className="bg-background font-mono text-xs h-8"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs text-violet-900">
+                  <Label className="text-xs text-violet-900 dark:text-violet-200">
                     状态轮询路径（支持 {'{taskId}'}）
                   </Label>
                   <Input
                     value={videoStatusPath}
                     onChange={(e) => setVideoStatusPath(e.target.value)}
                     placeholder="/video/status"
-                    className="bg-white font-mono text-xs h-8"
+                    className="bg-background font-mono text-xs h-8"
                   />
                 </div>
               </div>
@@ -1273,7 +1275,7 @@ function ApiSettingsContent() {
               />
 
               {fetchedAll.length > 0 && (
-                <div className="rounded-lg border bg-slate-50 p-3 space-y-2">
+                <div className="rounded-lg border bg-muted/40 p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="relative flex-1 min-w-[160px]">
                       <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
@@ -1281,7 +1283,7 @@ function ApiSettingsContent() {
                         value={fetchedFilter}
                         onChange={(e) => setFetchedFilter(e.target.value)}
                         placeholder="筛选已拉取的模型 ID..."
-                        className="h-7 pl-8 text-xs bg-white"
+                        className="h-7 pl-8 text-xs bg-background"
                       />
                     </div>
                     <Button
@@ -1307,7 +1309,7 @@ function ApiSettingsContent() {
                           className={`rounded-md border px-2 py-1 text-[11px] font-mono transition-colors ${
                             active
                               ? 'border-indigo-500 bg-indigo-600 text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                              : 'border-border bg-background text-foreground/85 hover:border-indigo-400'
                           }`}
                         >
                           {id}
@@ -1334,8 +1336,8 @@ function ApiSettingsContent() {
               <div
                 className={`rounded-lg border px-3 py-2 text-xs ${
                   modalTest.ok
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-rose-200 bg-rose-50 text-rose-700'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
                 }`}
               >
                 {modalTest.ok ? modalTest.message : modalTest.error}

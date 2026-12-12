@@ -466,7 +466,7 @@ export default function ChatPage() {
             ) : (
               <Badge
                 variant="outline"
-                className="cursor-pointer bg-amber-50 text-amber-700 border-amber-200"
+                className="cursor-pointer bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
                 onClick={() => router.push('/settings/api')}
               >
                 演示模式（点击配置 Kimi / DeepSeek Key）

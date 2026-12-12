@@ -331,7 +331,7 @@ export default function ProductsPage() {
 
                 {p.banned_words?.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="inline-flex items-center gap-1 text-[11px] text-rose-600 font-medium">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-rose-600 dark:text-rose-400 font-medium">
                       <AlertTriangle className="h-3 w-3" />
                       专属违禁词：
                     </span>
@@ -339,7 +339,7 @@ export default function ProductsPage() {
                       <Badge
                         key={word}
                         variant="outline"
-                        className="text-[11px] bg-rose-50 text-rose-700 border-rose-200"
+                        className="text-[11px] bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30"
                       >
                         {word}
                       </Badge>

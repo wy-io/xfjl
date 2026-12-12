@@ -117,7 +117,7 @@ export default function WorkbenchHomePage() {
           <Link href="/image-gen" className="group block">
             <Card className="h-full transition-all hover:border-primary/50 hover:shadow-md">
               <CardHeader className="pb-3">
-                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
                   <ImageIcon className="h-5 w-5" />
                 </div>
                 <CardTitle className="text-base flex items-center justify-between">
@@ -134,7 +134,7 @@ export default function WorkbenchHomePage() {
           <Link href="/video-gen" className="group block">
             <Card className="h-full transition-all hover:border-primary/50 hover:shadow-md">
               <CardHeader className="pb-3">
-                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">
                   <Film className="h-5 w-5" />
                 </div>
                 <CardTitle className="text-base flex items-center justify-between">
@@ -151,7 +151,7 @@ export default function WorkbenchHomePage() {
           <Link href="/canvas" className="group block">
             <Card className="h-full transition-all hover:border-primary/50 hover:shadow-md">
               <CardHeader className="pb-3">
-                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300">
                   <Workflow className="h-5 w-5" />
                 </div>
                 <CardTitle className="text-base flex items-center justify-between">

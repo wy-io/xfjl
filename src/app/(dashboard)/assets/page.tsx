@@ -691,9 +691,9 @@ export default function AssetsPage() {
               {/* 生成参数元数据展示与一键复用 */}
               {selectedAsset.generation_meta &&
                 Object.keys(selectedAsset.generation_meta).length > 0 && (
-                  <div className="rounded-lg border p-4 space-y-2.5 bg-indigo-50/40">
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/30 p-4 space-y-2.5 bg-indigo-50/40 dark:bg-indigo-500/10">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-indigo-900">
+                      <span className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
                         AI 生成参数快照
                       </span>
                       {(selectedAsset.asset_type === 'image' ||
@@ -937,7 +937,7 @@ export default function AssetsPage() {
             </DialogDescription>
           </DialogHeader>
           {deleteCandidate && deleteCandidate.referencingWorkflows.length > 0 && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/15 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1">
               <p className="font-semibold">
                 注意：以下 {deleteCandidate.referencingWorkflows.length} 个创作画布工作流正在引用此素材：
               </p>

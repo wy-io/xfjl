@@ -16,7 +16,7 @@ export function Progress({ value = 0, className, ...props }: ProgressProps) {
       aria-valuemax={100}
       aria-valuenow={clamped}
       className={cn(
-        'relative h-2 w-full overflow-hidden rounded-full bg-slate-200/80',
+        'relative h-2 w-full overflow-hidden rounded-full bg-muted',
         className
       )}
       {...props}

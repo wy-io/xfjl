@@ -61,7 +61,7 @@ export function ProductSelector({
       {showSummaryBadge && selectedProduct && (
         <Badge
           variant="outline"
-          className="gap-1 bg-indigo-50/70 text-indigo-700 border-indigo-200 max-w-[320px] truncate font-normal"
+          className="gap-1 bg-indigo-50/70 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30 max-w-[320px] truncate font-normal"
           title={selectedProduct.selling_points}
         >
           <Sparkles className="h-3 w-3 shrink-0" />

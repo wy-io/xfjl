@@ -203,7 +203,7 @@ export default function HistoryPage() {
 
             return (
               <Card key={task.id} className="overflow-hidden flex flex-col">
-                <div className="relative h-44 bg-slate-100 flex items-center justify-center overflow-hidden">
+                <div className="relative h-44 bg-muted flex items-center justify-center overflow-hidden">
                   {firstUrl ? (
                     isVideo && /\.(mp4|webm|mov)(\?|$)/i.test(firstUrl) ? (
                       <video
@@ -245,7 +245,7 @@ export default function HistoryPage() {
                   <div className="absolute left-2 top-2 flex items-center gap-1">
                     <Badge
                       variant="secondary"
-                      className="bg-white/90 text-slate-800 text-[10px] backdrop-blur-xs"
+                      className="bg-background/90 text-foreground text-[10px] backdrop-blur-xs"
                     >
                       {isVideo ? '视频' : `图片 ×${Math.max(1, task.result_urls.length)}`}
                     </Badge>
@@ -265,7 +265,7 @@ export default function HistoryPage() {
 
                 <CardContent className="p-3.5 flex-1 flex flex-col justify-between space-y-3">
                   <div className="space-y-1.5">
-                    <p className="text-xs text-slate-800 line-clamp-2 leading-relaxed">
+                    <p className="text-xs text-foreground/85 line-clamp-2 leading-relaxed">
                       {task.prompt}
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -371,7 +371,7 @@ export default function HistoryPage() {
           </DialogHeader>
           {detailTask && (
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 rounded-lg border bg-slate-50 p-3">
+              <div className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/40 p-3">
                 <div>
                   <span className="text-muted-foreground">类型：</span>
                   <span>{detailTask.task_type === 'video' ? '视频生成' : '图片生成'}</span>
@@ -417,12 +417,12 @@ export default function HistoryPage() {
                     复制
                   </Button>
                 </div>
-                <p className="rounded-lg border p-2.5 bg-white whitespace-pre-wrap">
+                <p className="rounded-lg border p-2.5 bg-background whitespace-pre-wrap">
                   {detailTask.prompt}
                 </p>
               </div>
               {detailTask.error_message && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-700">
+                <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/15 p-2.5 text-rose-700 dark:text-rose-300">
                   失败原因：{detailTask.error_message}
                 </div>
               )}
