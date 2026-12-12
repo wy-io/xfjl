@@ -106,13 +106,16 @@ export async function testVideoProvider(
           error: `火山方舟 / 即梦鉴权失败 (${res.status})：请检查 Ark API Key`,
         };
       }
-      if (!res.ok && res.status !== 404) {
+      if (!res.ok) {
         const txt = await res.text().catch(() => '');
         return {
           ok: false,
           status: res.status,
           ttfbMs,
-          error: `火山方舟接口异常 (${res.status}): ${txt.slice(0, 180) || res.statusText}`,
+          error:
+            res.status === 404
+              ? `接口返回 404（当前地址不支持火山方舟官方路径 /contents/generations/tasks；若使用中转站请改选「OpenAI 兼容 / 中转站协议」）`
+              : `火山方舟接口异常 (${res.status}): ${txt.slice(0, 180) || res.statusText}`,
         };
       }
       return {
@@ -428,48 +431,126 @@ export async function createVideoTaskWithProvider(
       return { ok: true, providerTaskId: String(taskId) };
     }
 
-    // 5. SiliconFlow / OpenAI 兼容 / 中转站通用协议
+    // 5. SiliconFlow / OpenAI 兼容 / 中转站通用协议（含多格式 400 自动适配）
     const submitPath = normalizePath(
       ctx.extraConfig?.videoSubmitPath || '',
       ctx.protocol === 'openai' ? '/videos/generations' : '/video/submit'
     );
-    const upstream = await fetch(`${cleanBase}${submitPath}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${ctx.apiKey}`,
-      },
-      body: JSON.stringify({
+    const hasCustomCamera = Boolean(
+      req.cameraMovement && req.cameraMovement !== 'auto' && req.cameraMovement !== 'static'
+    );
+    const imageFields = {
+      ...(req.referenceImageUrl ? { image: req.referenceImageUrl } : {}),
+      ...(req.endFrameImageUrl ? { tail_image: req.endFrameImageUrl } : {}),
+    };
+    const imageUrlFields = {
+      ...(req.referenceImageUrl ? { image_url: req.referenceImageUrl } : {}),
+      ...(req.endFrameImageUrl ? { end_image_url: req.endFrameImageUrl } : {}),
+    };
+
+    const payloadCandidates: Array<Record<string, unknown>> = [
+      // 格式 1：标准 OpenAI / SiliconFlow 精简字段（去除易触发 400 的默认 fps / auto camera_movement）
+      {
         model: req.model,
         prompt: req.prompt,
         ...(req.negativePrompt ? { negative_prompt: req.negativePrompt } : {}),
-        aspect_ratio: req.aspectRatio,
+        ...(req.aspectRatio ? { aspect_ratio: req.aspectRatio } : {}),
         ...(req.resolution ? { resolution: req.resolution } : {}),
         ...(req.durationSec ? { duration: req.durationSec } : {}),
-        ...(req.fps ? { fps: req.fps } : {}),
-        ...(req.cameraMovement ? { camera_movement: req.cameraMovement } : {}),
-        ...(req.referenceImageUrl ? { image: req.referenceImageUrl } : {}),
-        ...(req.endFrameImageUrl ? { tail_image: req.endFrameImageUrl } : {}),
-      }),
-      signal: controller.signal,
-    });
+        ...(hasCustomCamera ? { camera_movement: req.cameraMovement } : {}),
+        ...imageFields,
+      },
+      // 格式 2：Sub2API / Seedance 中转站常用字段（ratio + duration + resolution + image_url）
+      {
+        model: req.model,
+        prompt: req.prompt,
+        ...(req.aspectRatio ? { ratio: req.aspectRatio } : {}),
+        ...(req.resolution ? { resolution: req.resolution } : {}),
+        ...(req.durationSec ? { duration: req.durationSec } : {}),
+        ...imageUrlFields,
+      },
+      // 格式 3：部分网关在 /v1/video/generations 仍接收火山方舟 content 数组格式
+      {
+        model: req.model,
+        content: [
+          { type: 'text', text: req.prompt },
+          ...(req.referenceImageUrl
+            ? [
+                {
+                  type: 'image_url',
+                  image_url: { url: req.referenceImageUrl },
+                  ...(req.endFrameImageUrl ? { role: 'first_frame' } : {}),
+                },
+              ]
+            : []),
+          ...(req.endFrameImageUrl
+            ? [
+                {
+                  type: 'image_url',
+                  image_url: { url: req.endFrameImageUrl },
+                  role: 'last_frame',
+                },
+              ]
+            : []),
+        ],
+        ...(req.aspectRatio ? { ratio: req.aspectRatio } : {}),
+        ...(req.resolution ? { resolution: req.resolution } : {}),
+        ...(req.durationSec ? { duration: req.durationSec } : {}),
+      },
+      // 格式 4：最小必填字段（避免任何可选字段被严格网关拦截）
+      {
+        model: req.model,
+        prompt: req.prompt,
+        ...imageFields,
+      },
+    ];
+
+    let upstream: Response | null = null;
+    let lastErrTxt = '';
+    for (let i = 0; i < payloadCandidates.length; i++) {
+      const candidate = payloadCandidates[i];
+      const res = await fetch(`${cleanBase}${submitPath}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ctx.apiKey}`,
+        },
+        body: JSON.stringify(candidate),
+        signal: controller.signal,
+      });
+      upstream = res;
+      if (res.ok) break;
+      lastErrTxt = await res.text().catch(() => '');
+      // 仅在 400/422 参数校验失败时尝试下一种主流参数结构；401/403/404/429/5xx 直接停止
+      if (res.status !== 400 && res.status !== 422) {
+        break;
+      }
+    }
     clearTimeout(timer);
 
-    if (!upstream.ok) {
-      const errTxt = await upstream.text().catch(() => '');
+    if (!upstream || !upstream.ok) {
       return {
         ok: false,
-        error: `视频供应商返回 ${upstream.status}: ${errTxt.slice(0, 220) || upstream.statusText}`,
+        error: `视频供应商返回 ${upstream?.status || 500}: ${lastErrTxt.slice(0, 220) || upstream?.statusText || '请求失败'}`,
       };
     }
 
     const json = await upstream.json();
-    const taskId = json.requestId || json.task_id || json.data?.task_id || json.id;
+    const taskId =
+      json.requestId ||
+      json.task_id ||
+      json.data?.task_id ||
+      json.data?.id ||
+      json.id;
     if (taskId) {
       return { ok: true, providerTaskId: String(taskId) };
     }
     const directUrl =
-      json.video_url || json.data?.[0]?.url || json.results?.videos?.[0]?.url;
+      json.video_url ||
+      json.url ||
+      json.result_urls?.[0] ||
+      json.data?.[0]?.url ||
+      json.results?.videos?.[0]?.url;
     if (directUrl) {
       return { ok: true, urls: [String(directUrl)] };
     }
@@ -678,26 +759,45 @@ export async function pollVideoTaskWithProvider(
     if (
       rawStatus === 'succeed' ||
       rawStatus === 'succeeded' ||
-      rawStatus === 'completed'
+      rawStatus === 'success' ||
+      rawStatus === 'completed' ||
+      rawStatus === 'done' ||
+      rawStatus === 'finished'
     ) {
       const urls: string[] = [];
       const foundUrl =
         json.results?.videos?.[0]?.url ||
+        json.result_urls?.[0] ||
         json.video_url ||
+        json.url ||
+        json.output?.video_url ||
+        json.output?.url ||
+        json.result?.video_url ||
         json.data?.video_url ||
+        json.data?.url ||
         json.data?.output?.video_url ||
+        json.data?.[0]?.url ||
         json.content?.video_url ||
         json.data?.task_result?.videos?.[0]?.url;
       if (foundUrl) urls.push(String(foundUrl));
       return { status: 'succeeded', progress: 100, urls };
     }
 
-    if (rawStatus === 'failed' || rawStatus === 'error') {
+    if (
+      rawStatus === 'failed' ||
+      rawStatus === 'fail' ||
+      rawStatus === 'error' ||
+      rawStatus === 'cancelled' ||
+      rawStatus === 'canceled'
+    ) {
       return {
         status: 'failed',
         progress: 0,
         error: String(
-          json.reason || json.error || json.message || '上游视频渲染失败'
+          json.reason ||
+            (typeof json.error === 'string' ? json.error : json.error?.message) ||
+            json.message ||
+            '上游视频渲染失败'
         ),
       };
     }
